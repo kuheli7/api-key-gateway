@@ -41,6 +41,9 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://gateway:gateway@postgres:5432/gateway
       REDIS_URL: redis://redis:6379/0
+      # Dev values only. In production these come from a secret store, never from this file.
+      KEY_PEPPER: dev-pepper-change-me
+      ADMIN_TOKEN: dev-admin-token
     depends_on:
       migrate:
         condition: service_completed_successfully
