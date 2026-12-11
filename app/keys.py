@@ -36,3 +36,14 @@ def generate_key() -> NewKey:
 def hash_secret(secret: str, pepper: bytes) -> bytes:
     """What goes in api_keys.secret_hash: 32 bytes."""
     return hmac.new(pepper, secret.encode(), hashlib.sha256).digest()
+
+
+def parse_key(api_key: str) -> tuple[str, str] | None:
+    """Split qk_<key_id>_<secret> into (key_id, secret). None if it is not in that shape."""
+    parts = api_key.split("_", 2)  # the secret may itself contain "_", so split twice only
+    if len(parts) != 3 or parts[0] != PREFIX:
+        return None
+    key_id, secret = parts[1], parts[2]
+    if len(key_id) != KEY_ID_LENGTH or not set(key_id) <= set(KEY_ID_ALPHABET) or not secret:
+        return None
+    return key_id, secret

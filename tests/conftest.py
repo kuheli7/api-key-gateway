@@ -44,3 +44,11 @@ def client() -> Iterator[TestClient]:
 @pytest.fixture
 def admin_headers() -> dict[str, str]:
     return {"X-Admin-Token": TEST_ADMIN_TOKEN}
+
+
+async def run_sql(sql: str, params: dict[str, object] | None = None) -> None:
+    """Change the test database directly (e.g. revoke a key before there is an endpoint for it)."""
+    engine = create_async_engine(TEST_DATABASE_URL)
+    async with engine.begin() as conn:
+        await conn.execute(text(sql), params or {})
+    await engine.dispose()
