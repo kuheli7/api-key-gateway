@@ -17,6 +17,7 @@ from app.keys import generate_key, hash_secret
 from app.models import ApiKey, Org, Plan
 
 DEFAULT_PLAN = "standard"
+MAX_INTEGER = 2_147_483_647
 
 
 def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
@@ -51,6 +52,37 @@ class CreateKeyResponse(BaseModel):
     org_id: uuid.UUID
     plan: str
     created_at: datetime
+
+
+class CreateOrgRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    plan: str | None = None
+
+
+class OrgResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    plan: str
+    created_at: datetime
+
+
+class KeyInfo(BaseModel):
+    key_id: str
+    created_at: datetime
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    rotated_from: str | None
+
+
+class OrgDetail(OrgResponse):
+    keys: list[KeyInfo]
+
+
+class PlanInfo(BaseModel):
+    name: str = Field(pattern=r"^[a-z0-9-]{1,50}$")
+    rate_per_sec: int = Field(ge=1, le=MAX_INTEGER)
+    burst: int = Field(ge=1, le=MAX_INTEGER)
+    monthly_quota: int = Field(ge=0, le=MAX_INTEGER)
 
 
 async def plan_by_name(session: AsyncSession, name: str) -> Plan:
@@ -108,3 +140,67 @@ async def create_key(session: Session, body: CreateKeyRequest | None = None) -> 
         plan=plan.name,
         created_at=row.created_at,
     )
+
+
+@router.post("/orgs", status_code=201)
+async def create_org(session: Session, body: CreateOrgRequest) -> OrgResponse:
+    plan = await plan_by_name(session, DEFAULT_PLAN if body.plan is None else body.plan)
+    stmt = (
+        insert(Org)
+        .values(name=body.name, plan_id=plan.id)
+        .on_conflict_do_nothing(index_elements=[Org.name])
+        .returning(Org)
+    )
+    org = (await session.execute(stmt)).scalar_one_or_none()
+    if org is None:
+        raise HTTPException(status_code=409, detail="org name already taken")
+    await session.commit()
+    return OrgResponse(id=org.id, name=org.name, plan=plan.name, created_at=org.created_at)
+
+
+@router.get("/orgs/{org_id}")
+async def get_org(session: Session, org_id: uuid.UUID) -> OrgDetail:
+    stmt = select(Org, Plan.name).join(Plan).where(Org.id == org_id)
+    row = (await session.execute(stmt)).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="org not found")
+    org, plan = row
+    keys = await session.execute(
+        select(
+            ApiKey.key_id,
+            ApiKey.created_at,
+            ApiKey.expires_at,
+            ApiKey.revoked_at,
+            ApiKey.rotated_from,
+        )
+        .where(ApiKey.org_id == org_id)
+        .order_by(ApiKey.created_at, ApiKey.key_id)
+    )
+    return OrgDetail(
+        id=org.id,
+        name=org.name,
+        plan=plan,
+        created_at=org.created_at,
+        keys=[KeyInfo.model_validate(key) for key in keys.mappings()],
+    )
+
+
+@router.get("/plans")
+async def list_plans(session: Session) -> list[PlanInfo]:
+    plans = await session.scalars(select(Plan).order_by(Plan.id))
+    return [PlanInfo.model_validate(plan, from_attributes=True) for plan in plans]
+
+
+@router.post("/plans", status_code=201)
+async def create_plan(session: Session, body: PlanInfo) -> PlanInfo:
+    stmt = (
+        insert(Plan)
+        .values(**body.model_dump())
+        .on_conflict_do_nothing(index_elements=[Plan.name])
+        .returning(Plan)
+    )
+    plan = (await session.execute(stmt)).scalar_one_or_none()
+    if plan is None:
+        raise HTTPException(status_code=409, detail="plan name already taken")
+    await session.commit()
+    return PlanInfo.model_validate(plan, from_attributes=True)
