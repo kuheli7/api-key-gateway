@@ -44,12 +44,13 @@ Started Wed 2 Dec 2026. The Glynac CTF also starts on 7 Dec. 25 Dec and 1 Jan ar
 - [x] Read `DESIGN.md`, change anything I can't defend, push it to GitHub and send it to the mentor with the open questions (5 Dec).
 
 **Week 2 (Mon 7 - Fri 11 Dec): skeleton, then the start of the core**
-- [ ] Skeleton, with no business logic: `pyproject.toml` (ruff, mypy, pytest), Dockerfile, compose (Postgres, Redis, 3 API instances, nginx), Alembic, `/healthz`, CI.
-- [ ] Apply the review feedback to `DESIGN.md`.
-- [ ] Migration: `plans`, `orgs`, `api_keys`, `usage_events`, with seeded plans.
-- [ ] Key create and verify, `POST /admin/keys`, key check on `/v1/quote`.
+- [x] Skeleton, with no business logic: `pyproject.toml` (ruff, mypy, pytest), Dockerfile, compose (Postgres, Redis, 3 API instances, nginx), Alembic, `/healthz`, CI.
+- [x] Apply the review feedback to `DESIGN.md` (review received and applied 16 Dec).
+- [x] Migration: `plans`, `orgs`, `api_keys`, `usage_events`, with seeded plans.
+- [x] Key create and verify, `POST /admin/keys`, key check on `/v1/quote`.
 
 **Week 3 (Mon 14 - Fri 18 Dec): limits, usage, key lifecycle**
+- [ ] Bring the existing code in line with the reviewed design (`DESIGN.md` section 8).
 - [ ] Redis limiter (one Lua script) and the 429 responses.
 - [ ] Usage write and `GET /usage`.
 - [ ] Rotate, revoke, plan change.
@@ -82,7 +83,7 @@ Started Wed 2 Dec 2026. The Glynac CTF also starts on 7 Dec. 25 Dec and 1 Jan ar
 | Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | To do (week 3) | `PERF.md` |
 | Fixed contract (`/v1/quote`, create-key, `/usage`) | Designed | `DESIGN.md` section 4 |
 | Stack, ruff and mypy clean, `docker compose up` | To do (week 1 skeleton) | |
-| DESIGN.md (assumptions, open questions, rejected alternatives) | Written; **mentor review pending** | `DESIGN.md` sections 5, 6, 7 |
+| DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
 | Tests proving each guarantee | To do (week 3) | `tests/` |
 | README, CI workflow | To do | |
 | LIMITATIONS.md | To do (week 4) | |
