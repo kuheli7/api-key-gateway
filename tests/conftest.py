@@ -23,6 +23,7 @@ TEST_ADMIN_TOKEN = "test-admin-token"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["KEY_PEPPER"] = TEST_PEPPER
 os.environ["ADMIN_TOKEN"] = TEST_ADMIN_TOKEN
+os.environ["APP_ENV"] = "dev"
 
 
 async def empty_tables() -> None:

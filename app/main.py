@@ -6,13 +6,13 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import admin, quotes
-from app.config import key_pepper
+from app.config import check_settings
 from app.db import database_url
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    key_pepper()  # fail at startup, not at the first request, if KEY_PEPPER is missing
+    check_settings()  # stop at once if a secret is missing
     engine = create_async_engine(database_url())
     app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     yield
