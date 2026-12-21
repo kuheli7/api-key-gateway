@@ -42,7 +42,7 @@ def test_duplicate_org_and_unknown_plan(client: TestClient, admin_headers: dict[
     assert client.post("/admin/orgs", headers=admin_headers, json=body).status_code == 201
     duplicate = client.post("/admin/orgs", headers=admin_headers, json=body)
     assert duplicate.status_code == 409
-    assert duplicate.json() == {"detail": "org name already taken"}
+    assert duplicate.json()["error"] == "name_taken"
     unknown = client.post("/admin/orgs", headers=admin_headers, json={"name": "beta", "plan": "x"})
     assert unknown.status_code == 422
 
@@ -79,7 +79,7 @@ def test_org_lists_public_keys_in_order(client: TestClient, admin_headers: dict[
 def test_unknown_org(client: TestClient, admin_headers: dict[str, str]) -> None:
     response = client.get(f"/admin/orgs/{uuid.uuid4()}", headers=admin_headers)
     assert response.status_code == 404
-    assert response.json() == {"detail": "org not found"}
+    assert response.json()["error"] == "not_found"
 
 
 def test_seeded_plans(client: TestClient, admin_headers: dict[str, str]) -> None:
@@ -112,7 +112,7 @@ def test_new_plan_can_be_assigned(client: TestClient, admin_headers: dict[str, s
 def test_duplicate_plan(client: TestClient, admin_headers: dict[str, str]) -> None:
     response = client.post("/admin/plans", headers=admin_headers, json=FREE)
     assert response.status_code == 409
-    assert response.json() == {"detail": "plan name already taken"}
+    assert response.json()["error"] == "name_taken"
 
 
 @pytest.mark.parametrize(

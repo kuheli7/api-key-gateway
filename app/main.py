@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app import admin, quotes
 from app.config import check_settings
 from app.db import database_url
+from app.errors import install_error_handling
 
 
 @asynccontextmanager
@@ -20,6 +21,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="API-key gateway", lifespan=lifespan)
+install_error_handling(app)
 app.include_router(admin.router)
 app.include_router(quotes.router)
 

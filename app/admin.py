@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import admin_token, key_pepper
 from app.db import get_session
+from app.errors import ApiError
 from app.keys import generate_key, hash_secret
 from app.models import ApiKey, Org, Plan
 
@@ -25,7 +26,7 @@ def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None
     if x_admin_token is None or not hmac.compare_digest(
         x_admin_token.encode(), admin_token().encode()
     ):
-        raise HTTPException(status_code=401, detail="invalid admin token")
+        raise ApiError(401, "invalid_admin_token", "Invalid or missing admin token")
 
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
@@ -88,7 +89,7 @@ class PlanInfo(BaseModel):
 async def plan_by_name(session: AsyncSession, name: str) -> Plan:
     plan = (await session.execute(select(Plan).where(Plan.name == name))).scalar_one_or_none()
     if plan is None:
-        raise HTTPException(status_code=422, detail=f"unknown plan: {name}")
+        raise ApiError(422, "invalid_request", f"Unknown plan: {name}")
     return plan
 
 
@@ -109,7 +110,7 @@ async def find_or_create_org(session: AsyncSession, name: str | None, plan_name:
     org = (await session.execute(select(Org).where(Org.name == name))).scalar_one()
     if plan_name is not None and org.plan_id != plan.id:
         # Creating a key never changes a plan; that is a separate operator action.
-        raise HTTPException(status_code=409, detail="org exists on a different plan")
+        raise ApiError(409, "org_plan_conflict", "The org exists on a different plan")
     return org
 
 
@@ -119,7 +120,7 @@ async def create_key(session: Session, body: CreateKeyRequest | None = None) -> 
     if request.org_id is not None:
         found = await session.get(Org, request.org_id)
         if found is None:
-            raise HTTPException(status_code=404, detail="org not found")
+            raise ApiError(404, "not_found", "Org not found")
         org = found
     else:
         org = await find_or_create_org(session, request.org_name, request.plan)
@@ -153,7 +154,7 @@ async def create_org(session: Session, body: CreateOrgRequest) -> OrgResponse:
     )
     org = (await session.execute(stmt)).scalar_one_or_none()
     if org is None:
-        raise HTTPException(status_code=409, detail="org name already taken")
+        raise ApiError(409, "name_taken", "Org name already taken")
     await session.commit()
     return OrgResponse(id=org.id, name=org.name, plan=plan.name, created_at=org.created_at)
 
@@ -163,7 +164,7 @@ async def get_org(session: Session, org_id: uuid.UUID) -> OrgDetail:
     stmt = select(Org, Plan.name).join(Plan).where(Org.id == org_id)
     row = (await session.execute(stmt)).one_or_none()
     if row is None:
-        raise HTTPException(status_code=404, detail="org not found")
+        raise ApiError(404, "not_found", "Org not found")
     org, plan = row
     keys = await session.execute(
         select(
@@ -201,6 +202,6 @@ async def create_plan(session: Session, body: PlanInfo) -> PlanInfo:
     )
     plan = (await session.execute(stmt)).scalar_one_or_none()
     if plan is None:
-        raise HTTPException(status_code=409, detail="plan name already taken")
+        raise ApiError(409, "name_taken", "Plan name already taken")
     await session.commit()
     return PlanInfo.model_validate(plan, from_attributes=True)

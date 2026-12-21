@@ -5,10 +5,11 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.auth import Caller, require_api_key
+from app.errors import ApiError
 
 router = APIRouter(prefix="/v1")
 
@@ -37,5 +38,5 @@ async def get_quote(
     # The symbol is checked here, after the key, so a request without a valid key always gets
     # 401 (FastAPI's own validation would answer 422 before looking at the key).
     if not SYMBOL.fullmatch(symbol):
-        raise HTTPException(status_code=422, detail="symbol must be 1 to 5 letters")
+        raise ApiError(422, "invalid_request", "symbol must be 1 to 5 letters")
     return dummy_quote(symbol.upper(), datetime.now(UTC))

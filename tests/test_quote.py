@@ -9,8 +9,6 @@ from fastapi.testclient import TestClient
 from app.quotes import dummy_quote
 from tests.conftest import run_sql
 
-INVALID = {"detail": "invalid or missing API key"}
-
 
 @pytest.fixture
 def api_key(client: TestClient, admin_headers: dict[str, str]) -> str:
@@ -54,7 +52,7 @@ def test_bad_keys_all_get_the_same_401(client: TestClient, api_key: str) -> None
     for headers in bad_requests:
         response = client.get("/v1/quote", headers=headers)
         assert response.status_code == 401, headers
-        assert response.json() == INVALID
+        assert response.json()["error"] == "invalid_api_key"
     # A key in the URL is not accepted (URLs end up in logs).
     assert client.get("/v1/quote", params={"api_key": api_key}).status_code == 401
     # An unauthenticated request with a bad symbol still gets 401, not 422.
@@ -72,7 +70,7 @@ def test_revoked_and_expired_keys_are_rejected(client: TestClient, api_key: str)
     asyncio.run(run_sql("UPDATE api_keys SET revoked_at = now() WHERE key_id = :k", {"k": key_id}))
     response = client.get("/v1/quote", headers=bearer(api_key))
     assert response.status_code == 401
-    assert response.json() == INVALID
+    assert response.json()["error"] == "invalid_api_key"
 
 
 def test_dummy_price_is_stable_within_a_minute() -> None:

@@ -5,22 +5,23 @@ import uuid
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import key_pepper
 from app.db import get_session
+from app.errors import ApiError
 from app.keys import hash_secret, parse_key
 from app.models import ApiKey
 
-# One answer for every failure (missing, malformed, unknown, wrong secret, revoked, expired),
-# so a caller cannot learn which part of a key was right.
-INVALID_KEY = HTTPException(
-    status_code=401,
-    detail="invalid or missing API key",
-    headers={"WWW-Authenticate": "Bearer"},
-)
+
+def invalid_key() -> ApiError:
+    """One answer for every failure (missing, malformed, unknown, wrong secret, revoked, expired),
+    so a caller cannot learn which part of a key was right."""
+    return ApiError(
+        401, "invalid_api_key", "Invalid or missing API key", headers={"WWW-Authenticate": "Bearer"}
+    )
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ async def require_api_key(
     api_key = key_from_headers(authorization, x_api_key)
     parsed = parse_key(api_key) if api_key is not None else None
     if parsed is None:
-        raise INVALID_KEY
+        raise invalid_key()
     key_id, secret = parsed
 
     # Revoked and expired keys are filtered here. now() is Postgres's clock, the same clock
@@ -63,5 +64,5 @@ async def require_api_key(
     row = (await session.execute(query)).one_or_none()
     # compare_digest takes the same time however many bytes match.
     if row is None or not hmac.compare_digest(row.secret_hash, hash_secret(secret, key_pepper())):
-        raise INVALID_KEY
+        raise invalid_key()
     return Caller(key_id=key_id, org_id=row.org_id)

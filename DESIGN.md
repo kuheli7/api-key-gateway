@@ -156,13 +156,14 @@ Every error has the same JSON shape, including FastAPI's own `404` and `422`, an
 {"error": "rate_limited", "message": "Too many requests", "request_id": "...", "details": {"retry_after_ms": 180}}
 ```
 
-`error` is a fixed code for programs, `message` is for people, and `details` depends on the code (`{}` if there is nothing to add). A `monthly_quota_exceeded` also has `resets_at`.
+`error` is a fixed code for programs, `message` is for people, and `details` depends on the code (`{}` if there is nothing to add). A `monthly_quota_exceeded` also has `resets_at`. A `422` lists each problem as `{loc, msg, type}` in `details.problems`, without echoing the input. Every response, error or not, has an `X-Request-ID` header.
 
 | Status | Codes |
 |---|---|
 | `401` | `invalid_api_key`, `invalid_admin_token` |
 | `403` | `forbidden` |
 | `404` | `not_found` |
+| `405` | `method_not_allowed` |
 | `409` | `org_plan_conflict`, `name_taken`, `key_not_active`, `key_already_rotated` |
 | `422` | `invalid_request` |
 | `429` | `rate_limited`, `monthly_quota_exceeded` |
