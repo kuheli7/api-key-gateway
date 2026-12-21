@@ -37,7 +37,7 @@ A small data company sells a read-only quotes API (any dummy data) to developers
 
 ## Plan by week (Mon-Fri, 4 hours a day)
 
-Started Wed 2 Dec 2026. The Glynac CTF also starts on 7 Dec. 25 Dec and 1 Jan are probably holidays (check with the mentor), so the build is front-loaded.
+Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 
 **Week 1 (Wed 2 - Fri 4 Dec): design**
 - [x] Save the brief (this file) and draft `DESIGN.md`.
@@ -52,28 +52,30 @@ Started Wed 2 Dec 2026. The Glynac CTF also starts on 7 Dec. 25 Dec and 1 Jan ar
 **Week 3 (Mon 14 - Fri 18 Dec): design review, then the code it affects**
 - [x] Design review received and applied (16 Dec).
 - [x] Startup refuses missing secrets and the compose dev values outside `APP_ENV=dev` (17 Dec).
-- [ ] nginx keepalive and timeouts; no query strings in access logs (18 Dec).
+- [x] nginx keepalive and timeouts; no query strings in access logs (18 Dec).
 
-The rest was re-dated on 17 Dec, because the design review came in week 3 and the limiter work moved back. Dates from 4 Jan are to be confirmed with the mentor.
+**Deadline: Sat 2 Jan 2027** (confirmed 22 Dec). Re-planned on 22 Dec: everything the brief requires stays; the extras below are cut to fit and will be listed in `LIMITATIONS.md` as designed but not built. 25 Dec and 1 Jan are kept free as buffer.
 
-**Week 4 (Mon 21 - Thu 24 Dec): finish the review changes, start the limiter**
-- [ ] One error shape for every response (DESIGN.md section 4.4).
-- [ ] `pepper_version` migration; `KEY_PEPPERS` and `KEY_PEPPER_VERSION`.
-- [ ] Redis limiter (one Lua script), the 429 responses and the `RateLimit-*` and `X-Quota-*` headers.
+**Week 4 (Tue 22 - Thu 24 Dec): the core**
+- [x] One error shape for every response, with a server-made request id (22 Dec).
+- [ ] Redis limiter: one Lua script for the token bucket and the month count, the 429 responses with `Retry-After`, the `RateLimit-*` and `X-Quota-*` headers, the safe give-back, the one-at-a-time counter rebuild, key expiry and `noeviction`. The app's own 3 s limit (23 Dec).
+- [ ] Usage write (`admitted_at`, server-made `request_id`, retry when the commit reply is lost) and `GET /usage` (24 Dec).
 
-**Week 5 (Mon 28 - Thu 31 Dec): usage and the key lifecycle**
-- [ ] Usage write and `GET /usage`.
-- [ ] Rotate, revoke, plan change, and the 5 s key cache.
+**Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
+- [ ] Rotate, revoke, move an org to another plan, edit a plan (28 Dec).
+- [ ] Guarantee tests: limits with 3 instances, database dump, usage across restarts and retries (29 Dec).
+- [ ] Load script at 200 rps: baseline, find one real bottleneck, fix it, re-measure, `PERF.md` (30 Dec).
+- [ ] `LIMITATIONS.md`, `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
 
-**Week 6 (Mon 4 - Fri 8 Jan): prove the guarantees**
-- [ ] Guarantee tests: limits with 3 instances, database dump, usage across restarts and retries.
-- [ ] Requirement change (not received yet): update `DESIGN.md` in a new section, then the code and tests.
+**Sat 2 Jan: final check (ruff, mypy, tests, CI, this checklist) and submit.**
 
-**Week 7 (Mon 11 - Fri 15 Jan): performance and finish**
-- [ ] Load script at 200 rps: baseline numbers, find one bottleneck, fix it, re-measure, write it up in `PERF.md`.
-- [ ] `LIMITATIONS.md`, `README.md`, final CI run.
-- [ ] `WALKTHROUGH.md`: rehearse 2-3 live changes (for example add a plan, change the rotation grace default, add a field to the 429 body).
-- [ ] Ask the mentor for the walkthrough date and length.
+If the mid-month requirement change arrives, it comes first.
+
+**Cut to fit (designed in DESIGN.md, not built; listed in LIMITATIONS.md)**
+- `pepper_version` and `KEY_PEPPERS`: one pepper only, so changing it means re-issuing keys.
+- `GET /metrics` and JSON request logs (nginx's access log stays).
+- JSON bodies for nginx's own `502`/`504`.
+- The 5 s key cache, unless the load test shows the key lookup is the bottleneck to fix.
 
 ## Checklist
 
@@ -89,12 +91,12 @@ The rest was re-dated on 17 Dec, because the design review came in week 3 and th
 | Guarantee: limits correct with several instances | Designed, test to write | `DESIGN.md` section 3 |
 | Guarantee: database dump reveals no usable keys | Designed, test to write | `DESIGN.md` section 3 |
 | Guarantee: reported usage = requests served | Designed, test to write | `DESIGN.md` section 3 |
-| Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | To do (week 3) | `PERF.md` |
+| Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | To do (30 Dec) | `PERF.md` |
 | Fixed contract (`/v1/quote`, create-key, `/usage`) | Designed | `DESIGN.md` section 4 |
 | Stack, ruff and mypy clean, `docker compose up` | Done; CI runs ruff, mypy, pytest | `pyproject.toml`, `docker-compose.yml`, `.github/workflows/ci.yml` |
 | DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
-| Tests proving each guarantee | To do (week 3) | `tests/` |
-| README, CI workflow | CI done; README to do (week 7) | `.github/workflows/ci.yml` |
-| LIMITATIONS.md | To do (week 4) | |
+| Tests proving each guarantee | To do (29 Dec) | `tests/` |
+| README, CI workflow | CI done; README to do (31 Dec) | `.github/workflows/ci.yml` |
+| LIMITATIONS.md | To do (31 Dec) | |
 | Live walkthrough with an on-the-spot change | To do | |
 | Mid-month requirement change | Not received yet | |

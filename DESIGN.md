@@ -234,9 +234,9 @@ The review had no objection to the choices marked "my choice", so they stand unl
 | 7 | Duplicate orgs, rotate/revoke edge cases, `/usage` ranges, `RateLimit-*` headers, one error shape | 4 |
 | 8 | Key cache, timeouts, nginx keepalive, logs and metrics | 2.3 |
 
-Code that was already written and must change to match, before the limiter:
-* the error shape;
-* `pepper_version` (new migration), and `KEY_PEPPER` becomes `KEY_PEPPERS` + `KEY_PEPPER_VERSION`;
-* startup checks: no default admin token, and `APP_ENV=dev` in compose, CI and the tests;
-* uvicorn's and nginx's default access logs, which include the query string, are replaced;
-* nginx keepalive and timeouts.
+Code that was already written and had to change to match:
+* the error shape (done 22 Dec);
+* startup checks: no default admin token, and `APP_ENV=dev` in compose and the tests (done 17 Dec);
+* uvicorn's and nginx's default access logs, which include the query string (done 18 Dec);
+* nginx keepalive and timeouts (done 18 Dec);
+* `pepper_version` and `KEY_PEPPERS`: **cut** for the 2 Jan deadline and listed in LIMITATIONS.md. With one pepper, changing it means re-issuing every key.
