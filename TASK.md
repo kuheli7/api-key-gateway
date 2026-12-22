@@ -58,8 +58,9 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 
 **Week 4 (Tue 22 - Thu 24 Dec): the core**
 - [x] One error shape for every response, with a server-made request id (22 Dec).
-- [ ] Redis limiter: one Lua script for the token bucket and the month count, the 429 responses with `Retry-After`, the `RateLimit-*` and `X-Quota-*` headers, the safe give-back, the one-at-a-time counter rebuild, key expiry and `noeviction`. The app's own 3 s limit (23 Dec).
-- [ ] Usage write (`admitted_at`, server-made `request_id`, retry when the commit reply is lost) and `GET /usage` (24 Dec).
+- [x] Redis limiter: one Lua script for the token bucket and the month count, the 429 responses with `Retry-After`, the `RateLimit-*` and `X-Quota-*` headers, the safe give-back, the one-at-a-time counter rebuild, key expiry, `noeviction` and no snapshots (22 Dec, a day early).
+- [ ] The app's own 3 s limit and the Postgres timeouts (23 Dec).
+- [ ] Usage write (`admitted_at`, server-made `request_id`, retry when the commit reply is lost) and `GET /usage` (23-24 Dec).
 
 **Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
 - [ ] Rotate, revoke, move an org to another plan, edit a plan (28 Dec).

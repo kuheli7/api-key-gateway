@@ -32,6 +32,14 @@ def admin_token() -> str:
     return required("ADMIN_TOKEN", DEV_ADMIN_TOKEN)
 
 
+DEFAULT_REDIS_URL = "redis://localhost:6380/0"
+
+
+def redis_url() -> str:
+    """Where Redis is. Compose sets REDIS_URL; the default is for running on the host."""
+    return os.environ.get("REDIS_URL", DEFAULT_REDIS_URL)
+
+
 def check_settings() -> None:
     """Called at startup, so a missing secret stops the app at once, not at the first request."""
     key_pepper()

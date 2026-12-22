@@ -13,6 +13,7 @@ from http import HTTPStatus
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger(__name__)
@@ -81,6 +82,14 @@ async def handle_framework_error(request: Request, exc: Exception) -> Response:
     return error_response(request, exc.status_code, code, message, headers=exc.headers)
 
 
+async def handle_redis_error(request: Request, exc: Exception) -> Response:
+    # Fail closed: limits are a guarantee, so nothing is served without them (DESIGN.md 2.1).
+    log.warning("redis error: %s", type(exc).__name__)
+    return error_response(
+        request, 503, "unavailable", "Try again shortly", headers={"Retry-After": "1"}
+    )
+
+
 async def handle_unexpected_error(request: Request, exc: Exception) -> Response:
     # The details go to the log only; the client never sees an exception's text.
     log.exception("unhandled error", exc_info=exc)
@@ -103,4 +112,5 @@ def install_error_handling(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, handle_api_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_framework_error)
+    app.add_exception_handler(RedisError, handle_redis_error)
     app.add_exception_handler(Exception, handle_unexpected_error)

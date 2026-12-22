@@ -5,15 +5,15 @@ import uuid
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, Header
+from fastapi import Header, Request
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import key_pepper
-from app.db import get_session
 from app.errors import ApiError
 from app.keys import hash_secret, parse_key
-from app.models import ApiKey
+from app.limiter import Limits
+from app.models import ApiKey, Org, Plan
 
 
 def invalid_key() -> ApiError:
@@ -28,6 +28,7 @@ def invalid_key() -> ApiError:
 class Caller:
     key_id: str
     org_id: uuid.UUID
+    limits: Limits
 
 
 def key_from_headers(authorization: str | None, x_api_key: str | None) -> str | None:
@@ -44,7 +45,7 @@ def key_from_headers(authorization: str | None, x_api_key: str | None) -> str | 
 
 
 async def require_api_key(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    request: Request,
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header()] = None,
 ) -> Caller:
@@ -56,13 +57,23 @@ async def require_api_key(
 
     # Revoked and expired keys are filtered here. now() is Postgres's clock, the same clock
     # that rotation uses to set expires_at, so the instances' own clocks never matter.
-    query = select(ApiKey.secret_hash, ApiKey.org_id).where(
-        ApiKey.key_id == key_id,
-        ApiKey.revoked_at.is_(None),
-        (ApiKey.expires_at.is_(None)) | (ApiKey.expires_at > func.now()),
+    query = (
+        select(ApiKey.secret_hash, ApiKey.org_id, Plan.rate_per_sec, Plan.burst, Plan.monthly_quota)
+        .join(Org, Org.id == ApiKey.org_id)
+        .join(Plan, Plan.id == Org.plan_id)
+        .where(
+            ApiKey.key_id == key_id,
+            ApiKey.revoked_at.is_(None),
+            (ApiKey.expires_at.is_(None)) | (ApiKey.expires_at > func.now()),
+        )
     )
-    row = (await session.execute(query)).one_or_none()
+    # A short session of its own, so the connection goes back to the pool before the limit
+    # check (which may wait up to 1 s for a counter rebuild that needs a connection itself).
+    maker: async_sessionmaker[AsyncSession] = request.app.state.sessionmaker
+    async with maker() as session:
+        row = (await session.execute(query)).one_or_none()
     # compare_digest takes the same time however many bytes match.
     if row is None or not hmac.compare_digest(row.secret_hash, hash_secret(secret, key_pepper())):
         raise invalid_key()
-    return Caller(key_id=key_id, org_id=row.org_id)
+    limits = Limits(row.rate_per_sec, row.burst, row.monthly_quota)
+    return Caller(key_id=key_id, org_id=row.org_id, limits=limits)

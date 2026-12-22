@@ -5,6 +5,7 @@ import os
 from collections.abc import Iterator
 
 import pytest
+import redis
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -16,11 +17,14 @@ from app.main import app
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://gateway:gateway@localhost:5434/gateway_test"
 )
+# Redis database 1, so the tests never touch the app's counters in database 0.
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6380/1")
 TEST_PEPPER = "test-pepper"
 TEST_ADMIN_TOKEN = "test-admin-token"
 
 # The app reads these at startup and per request (not at import), so setting them here works.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["REDIS_URL"] = TEST_REDIS_URL
 os.environ["KEY_PEPPER"] = TEST_PEPPER
 os.environ["ADMIN_TOKEN"] = TEST_ADMIN_TOKEN
 os.environ["APP_ENV"] = "dev"
@@ -38,6 +42,8 @@ async def empty_tables() -> None:
 def client() -> Iterator[TestClient]:
     command.upgrade(Config("alembic.ini"), "head")
     asyncio.run(empty_tables())
+    with redis.Redis.from_url(TEST_REDIS_URL) as r:
+        r.flushdb()
     with TestClient(app) as test_client:  # "with" runs startup, which makes the DB engine
         yield test_client
 

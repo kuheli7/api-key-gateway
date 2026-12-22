@@ -5,11 +5,12 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from app.auth import Caller, require_api_key
 from app.errors import ApiError
+from app.limiter import Limiter
 
 router = APIRouter(prefix="/v1")
 
@@ -33,10 +34,25 @@ def dummy_quote(symbol: str, now: datetime) -> Quote:
 
 @router.get("/quote")
 async def get_quote(
-    caller: Annotated[Caller, Depends(require_api_key)], symbol: str = "ACME"
+    request: Request,
+    response: Response,
+    caller: Annotated[Caller, Depends(require_api_key)],
+    symbol: str = "ACME",
 ) -> Quote:
-    # The symbol is checked here, after the key, so a request without a valid key always gets
-    # 401 (FastAPI's own validation would answer 422 before looking at the key).
-    if not SYMBOL.fullmatch(symbol):
-        raise ApiError(422, "invalid_request", "symbol must be 1 to 5 letters")
-    return dummy_quote(symbol.upper(), datetime.now(UTC))
+    # DESIGN.md section 1: key (401), then limits (429), then validation (422), then serve.
+    limiter: Limiter = request.app.state.limiter
+    admission = await limiter.admit(caller.org_id, caller.limits)
+    try:
+        # The symbol is checked here, after the key and the limits, so a bad parameter can't
+        # skip either check (FastAPI's own validation would answer 422 before both).
+        if not SYMBOL.fullmatch(symbol):
+            raise ApiError(422, "invalid_request", "symbol must be 1 to 5 letters")
+        quote = dummy_quote(symbol.upper(), datetime.now(UTC))
+    except BaseException as exc:
+        # Not served, so not counted: give the month count back (the rate token stays used).
+        await limiter.give_back(admission)
+        if isinstance(exc, ApiError):
+            exc.headers = {**admission.headers(), **exc.headers}
+        raise
+    response.headers.update(admission.headers())
+    return quote

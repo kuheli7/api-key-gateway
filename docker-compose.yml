@@ -17,6 +17,19 @@ services:
 
   redis:
     image: redis:7
+    # No snapshots: after a restart every month counter is missing and is rebuilt from Postgres.
+    # A snapshot could bring back an old, lower count. noeviction: when memory is full, Redis
+    # refuses writes (we answer 503) instead of deleting a counter (DESIGN.md section 2.1).
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - noeviction
     ports:
       - "6380:6379"
     healthcheck:
