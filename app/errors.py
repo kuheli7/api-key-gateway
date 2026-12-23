@@ -5,6 +5,7 @@
 `error` is a fixed code for programs, `message` is for people, `details` depends on the code.
 """
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -14,9 +15,20 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
+from sqlalchemy import exc as db
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 log = logging.getLogger(__name__)
+
+# The whole request gets this long in the app, then 503. nginx waits 5 s, so the client gets
+# our 503 and not nginx's 504 (DESIGN.md section 2.3).
+REQUEST_DEADLINE = 3.0
+
+# Postgres can't be reached or is too slow: a timed-out statement (OperationalError), a broken
+# connection (InterfaceError), no free connection in the pool (TimeoutError), or a connection
+# that can't be opened (OSError). Other database errors are bugs and stay 500.
+DATABASE_UNAVAILABLE = (db.OperationalError, db.InterfaceError, db.TimeoutError, OSError)
 
 # Codes for errors that FastAPI or Starlette raise themselves (unknown route, wrong method).
 FRAMEWORK_CODES = {404: "not_found", 405: "method_not_allowed"}
@@ -82,12 +94,17 @@ async def handle_framework_error(request: Request, exc: Exception) -> Response:
     return error_response(request, exc.status_code, code, message, headers=exc.headers)
 
 
-async def handle_redis_error(request: Request, exc: Exception) -> Response:
-    # Fail closed: limits are a guarantee, so nothing is served without them (DESIGN.md 2.1).
-    log.warning("redis error: %s", type(exc).__name__)
+def unavailable_response(request: Request) -> JSONResponse:
     return error_response(
         request, 503, "unavailable", "Try again shortly", headers={"Retry-After": "1"}
     )
+
+
+async def handle_unavailable(request: Request, exc: Exception) -> Response:
+    # Fail closed: limits are a guarantee, so nothing is served without Redis or Postgres
+    # (DESIGN.md 2.1). Only the error's type is logged; its text can hold connection details.
+    log.warning("dependency unavailable: %s", type(exc).__name__)
+    return unavailable_response(request)
 
 
 async def handle_unexpected_error(request: Request, exc: Exception) -> Response:
@@ -107,10 +124,47 @@ async def add_request_id(
     return response
 
 
+class Deadline:
+    """Gives the whole request REQUEST_DEADLINE seconds, then answers 503 unavailable.
+
+    A plain ASGI middleware, so the time limit cancels the route itself, not just the wait for
+    it. The usage write catches that and finishes its retry (app/usage.py), so a request that
+    may have been counted never gets "unavailable", which means "not counted".
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def send_and_note(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            async with asyncio.timeout(REQUEST_DEADLINE):
+                await self.app(scope, receive, send_and_note)
+        except TimeoutError:
+            if started:
+                raise
+            log.warning("request ran out of time")
+            await unavailable_response(Request(scope))(scope, receive, send)
+
+
 def install_error_handling(app: FastAPI) -> None:
+    # The middleware added last runs first: add_request_id wraps Deadline, so a 503 from
+    # Deadline still has its X-Request-ID.
+    app.add_middleware(Deadline)
     app.middleware("http")(add_request_id)
     app.add_exception_handler(ApiError, handle_api_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_framework_error)
-    app.add_exception_handler(RedisError, handle_redis_error)
+    for unavailable in (RedisError, *DATABASE_UNAVAILABLE):
+        app.add_exception_handler(unavailable, handle_unavailable)
     app.add_exception_handler(Exception, handle_unexpected_error)

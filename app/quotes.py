@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 from app.auth import Caller, require_api_key
 from app.errors import ApiError
 from app.limiter import Limiter
+from app.usage import record_usage
 
 router = APIRouter(prefix="/v1")
 
@@ -54,5 +56,9 @@ async def get_quote(
         if isinstance(exc, ApiError):
             exc.headers = {**admission.headers(), **exc.headers}
         raise
+    # Step 5, outside the try above: a failed write keeps the month count, because the row
+    # may have been committed anyway. The 200 leaves only after the row is committed.
+    request_id = uuid.UUID(request.state.request_id)
+    await record_usage(request.app.state.sessionmaker, request_id, caller.key_id, admission)
     response.headers.update(admission.headers())
     return quote

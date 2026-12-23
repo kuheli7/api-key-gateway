@@ -6,11 +6,11 @@ from fastapi import FastAPI
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import admin, quotes
 from app.config import check_settings, redis_url
-from app.db import database_url
+from app.db import make_engine
 from app.errors import install_error_handling
 from app.limiter import Limiter
 
@@ -20,7 +20,7 @@ REDIS_TIMEOUT = 0.25  # seconds (DESIGN.md section 2.3)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     check_settings()  # stop at once if a secret is missing
-    engine = create_async_engine(database_url())
+    engine = make_engine()
     app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     redis = Redis.from_url(
         redis_url(),

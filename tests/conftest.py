@@ -2,7 +2,9 @@
 
 import asyncio
 import os
-from collections.abc import Iterator
+import uuid
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 
 import pytest
 import redis
@@ -12,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.limiter import quota_key
 from app.main import app
 
 TEST_DATABASE_URL = os.environ.get(
@@ -59,3 +62,50 @@ async def run_sql(sql: str, params: dict[str, object] | None = None) -> None:
     async with engine.begin() as conn:
         await conn.execute(text(sql), params or {})
     await engine.dispose()
+
+
+async def fetch_sql(sql: str, params: dict[str, object] | None = None) -> list[tuple[object, ...]]:
+    """Read from the test database directly."""
+    engine = create_async_engine(TEST_DATABASE_URL)
+    async with engine.connect() as conn:
+        rows = [tuple(row) for row in await conn.execute(text(sql), params or {})]
+    await engine.dispose()
+    return rows
+
+
+MakeKey = Callable[[int, int, int], tuple[str, uuid.UUID]]
+
+
+@pytest.fixture
+def make_key(client: TestClient, admin_headers: dict[str, str]) -> Iterator[MakeKey]:
+    """A key on a new plan with the given rate, burst and monthly allowance."""
+    plans: list[str] = []
+
+    def make(rate_per_sec: int, burst: int, monthly_quota: int) -> tuple[str, uuid.UUID]:
+        name = f"test-{uuid.uuid4().hex[:8]}"
+        plan = {
+            "name": name,
+            "rate_per_sec": rate_per_sec,
+            "burst": burst,
+            "monthly_quota": monthly_quota,
+        }
+        assert client.post("/admin/plans", headers=admin_headers, json=plan).status_code == 201
+        plans.append(name)
+        body = client.post("/admin/keys", headers=admin_headers, json={"plan": name}).json()
+        return body["api_key"], uuid.UUID(body["org_id"])
+
+    yield make
+    # The shared fixture keeps plans, so remove these and everything that uses them.
+    asyncio.run(run_sql("TRUNCATE usage_events, api_keys, orgs"))
+    for name in plans:
+        asyncio.run(run_sql("DELETE FROM plans WHERE name = :name", {"name": name}))
+
+
+def bearer(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}"}
+
+
+def month_count(org_id: uuid.UUID) -> str | None:
+    with redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True) as r:
+        value: str | None = r.get(quota_key(org_id, datetime.now(UTC)))
+        return value

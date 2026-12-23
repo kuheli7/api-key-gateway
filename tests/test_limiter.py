@@ -4,7 +4,7 @@ import asyncio
 import math
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
@@ -17,45 +17,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.errors import ApiError
 from app.limiter import Admission, Limiter, Limits, month_start, next_month, quota_key
 from app.main import app
-from tests.conftest import TEST_DATABASE_URL, TEST_REDIS_URL, run_sql
+from tests.conftest import TEST_DATABASE_URL, TEST_REDIS_URL, MakeKey, bearer, month_count, run_sql
 
-MakeKey = Callable[[int, int, int], tuple[str, uuid.UUID]]
 T = TypeVar("T")
-
-
-@pytest.fixture
-def make_key(client: TestClient, admin_headers: dict[str, str]) -> Iterator[MakeKey]:
-    """A key on a new plan with the given rate, burst and monthly allowance."""
-    plans: list[str] = []
-
-    def make(rate_per_sec: int, burst: int, monthly_quota: int) -> tuple[str, uuid.UUID]:
-        name = f"test-{uuid.uuid4().hex[:8]}"
-        plan = {
-            "name": name,
-            "rate_per_sec": rate_per_sec,
-            "burst": burst,
-            "monthly_quota": monthly_quota,
-        }
-        assert client.post("/admin/plans", headers=admin_headers, json=plan).status_code == 201
-        plans.append(name)
-        body = client.post("/admin/keys", headers=admin_headers, json={"plan": name}).json()
-        return body["api_key"], uuid.UUID(body["org_id"])
-
-    yield make
-    # The shared fixture keeps plans, so remove these and everything that uses them.
-    asyncio.run(run_sql("TRUNCATE usage_events, api_keys, orgs"))
-    for name in plans:
-        asyncio.run(run_sql("DELETE FROM plans WHERE name = :name", {"name": name}))
-
-
-def bearer(key: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {key}"}
-
-
-def month_count(org_id: uuid.UUID) -> str | None:
-    with redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True) as r:
-        value: str | None = r.get(quota_key(org_id, datetime.now(UTC)))
-        return value
 
 
 class CountingLimiter(Limiter):
