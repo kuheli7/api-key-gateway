@@ -2,7 +2,7 @@
 
 API-key gateway for a read-only quotes API. Several identical FastAPI instances sit behind nginx. Postgres is the record of orgs, plans, keys and usage. Redis holds only the limiter counters.
 
-Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far: skeleton, tables, key creation, the key check on `/v1/quote`, and the org and plan endpoints. Not built yet: limiter, usage, rotate/revoke, plan changes.
+Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (24 Dec): tables, key creation and check, org and plan endpoints, limiter, usage write, `GET /usage`. Not built yet: rotate/revoke, plan changes.
 
 ## 1. The core idea (read this first)
 
@@ -64,7 +64,7 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 |---|---|
 | Several instances | nginx in front of 3 API containers. No instance keeps state that affects correctness. nginx has `proxy_next_upstream off`, so it never re-sends a request to a second instance, which would serve and count it twice. The client retries instead, and a retry is a new request. |
 | Key cache | Each instance keeps **successful** key lookups (hash, org, plan, expiry) in memory for at most 5 s, and never past the key's `expires_at`. The HMAC is still checked on every request. Failed lookups are not cached, so a new key works at once. At most 10,000 entries. |
-| Timeouts | Redis call 250 ms. Postgres: 500 ms to wait for a free connection in the pool (2 s to open a new one), 500 ms per statement. The one exception is the rebuild's `COUNT(*)` (5 s), which runs outside the request. Whole request in the app: **3 s**, then `503`. nginx: **5 s**, then `504`. The app always gives up first, so the client gets our `503` and not a `504`. If the 3 s run out during the usage write, the write is retried once instead of being dropped half-way, so `unavailable` always means "not counted". |
+| Timeouts | Redis call 250 ms. Postgres: 500 ms to wait for a free connection in the pool (2 s to open a new one), 500 ms per statement. Two exceptions: the rebuild's `COUNT(*)` (5 s), which runs outside the request, and the counting queries of `GET /usage` (2 s each), because a full `pro` month is 2 million rows. Whole request in the app: **3 s**, then `503`. nginx: **5 s**, then `504`. The app always gives up first, so the client gets our `503` and not a `504`. If the 3 s run out during the usage write, the write is retried once instead of being dropped half-way, so `unavailable` always means "not counted". |
 | No limiter retry | A limiter call that times out is not retried and not given back, because it may already have counted. This can only make the limit slightly stricter. |
 | nginx keepalive | nginx keeps 32 idle connections to the API open (HTTP/1.1, empty `Connection` header) and closes them after 30 s. uvicorn keeps them for 75 s. nginx must close first; otherwise it could send a request on a connection the API is closing, and the client would get a `502`. |
 | Logs | One JSON line per request: `request_id`, instance, method, path, status, error code, `org_id`, `key_id`, duration. |
@@ -124,10 +124,13 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 
 * `GET /usage`
   * With an API key: the caller's own org (`org_id` for another org → `403`). With `X-Admin-Token` and `?org_id=`: any org. It still works when the allowance is used up.
-  * Returns `{org_id, plan, month, allowance, used, remaining, resets_at, by_key, from, to, granularity, total, series}`. `month` to `by_key` always describe the current month, counted from Postgres. `total` and `series` cover the chosen period.
+  * Returns `{org_id, plan, month, allowance, used, remaining, resets_at, by_key, from, to, granularity, total, series}`. `month` to `by_key` always describe the current month, counted from Postgres. `total` and `series` cover the chosen period. All of them are read from one database snapshot, so they agree with each other under live traffic.
+  * `by_key` is a list of `{key_id, used, last_used_at}` for the keys used this month. `series` is a list of `{start, used}`.
   * `from` is included and `to` is not. Both are ISO 8601; no timezone means UTC. Default: the start of this month until now.
   * `granularity` is `day` (default, at most 366 days) or `hour` (at most 31 days). Buckets are in UTC. `from` is rounded down and `to` is rounded up to a whole bucket, and the response shows the rounded values. Empty buckets are returned as 0.
-  * `from` not before `to`, or a period that is too long → `422`.
+  * `from` not before `to`, or a period that is too long → `422`. The length is checked before rounding, so "the last 31 days" by hour is accepted.
+  * If `X-Admin-Token` is sent, only that is checked: a wrong one is `401`, even next to a good API key. Admin without `org_id` → `422`. Unknown org → `404`.
+  * Known limit: 366 days of an org that uses the whole `pro` allowance is about 24 million rows, which would pass the 2 s and answer `503`. The fix would be a table of hourly totals.
 
 ### 4.2 My additions
 

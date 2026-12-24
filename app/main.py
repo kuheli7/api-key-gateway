@@ -8,7 +8,7 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app import admin, quotes
+from app import admin, quotes, usage_api
 from app.config import check_settings, redis_url
 from app.db import make_engine
 from app.errors import install_error_handling
@@ -40,6 +40,7 @@ app = FastAPI(title="API-key gateway", lifespan=lifespan)
 install_error_handling(app)
 app.include_router(admin.router)
 app.include_router(quotes.router)
+app.include_router(usage_api.router)
 
 # The container's hostname, so a response shows which instance behind nginx served it.
 INSTANCE = socket.gethostname()

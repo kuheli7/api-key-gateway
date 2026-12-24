@@ -77,6 +77,8 @@ def test_monthly_allowance(client: TestClient, make_key: MakeKey) -> None:
     assert body["details"] == {"resets_at": resets_at}
     assert response.headers["X-Quota-Remaining"] == "0"
     assert response.headers["Retry-After"] == response.headers["X-Quota-Reset"]
+    # The limits come before validation: a bad symbol gets the same 429, not a 422.
+    assert client.get("/v1/quote", params={"symbol": "1"}, headers=bearer(key)).status_code == 429
 
 
 def test_rate_limit_under_concurrency(client: TestClient) -> None:

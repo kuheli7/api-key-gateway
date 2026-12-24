@@ -61,7 +61,7 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 - [x] Redis limiter: one Lua script for the token bucket and the month count, the 429 responses with `Retry-After`, the `RateLimit-*` and `X-Quota-*` headers, the safe give-back, the one-at-a-time counter rebuild, key expiry, `noeviction` and no snapshots (22 Dec, a day early).
 - [x] The app's own 3 s limit, the Postgres timeouts, and `503` when Postgres is down (23 Dec).
 - [x] Usage write (`admitted_at`, server-made `request_id`, retry when the commit reply is lost) (23 Dec).
-- [ ] `GET /usage` (24 Dec).
+- [x] `GET /usage`: this month, per key, and by day or hour for a chosen period (24 Dec).
 
 **Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
 - [ ] Rotate, revoke, move an org to another plan, edit a plan (28 Dec).
@@ -84,17 +84,17 @@ If the mid-month requirement change arrives, it comes first.
 | Requirement | Status | Where |
 |---|---|---|
 | Operators create orgs and keys; each org on a plan | Designed | `DESIGN.md` sections 2, 4 |
-| Developers call the API with a key | Designed | `DESIGN.md` sections 2, 4 |
-| Short-term rate limit and monthly allowance; clear 429 with when to retry | Designed | `DESIGN.md` sections 1, 2 |
+| Developers call the API with a key | Done | `app/auth.py`, `tests/test_quote.py` |
+| Short-term rate limit and monthly allowance; clear 429 with when to retry | Done | `app/limiter.py`, `tests/test_limiter.py` |
 | Rotate without breaking clients; revoke | Designed | `DESIGN.md` section 2 |
-| Usage over time and what is left this month | Designed | `DESIGN.md` section 4 (`GET /usage`) |
+| Usage over time and what is left this month | Done | `app/usage_api.py`, `tests/test_usage_api.py` |
 | Operators change a plan | Designed | `DESIGN.md` section 2 |
 | Several instances behind a load balancer | Designed | `DESIGN.md` section 2 |
 | Guarantee: limits correct with several instances | Designed, test to write | `DESIGN.md` section 3 |
 | Guarantee: database dump reveals no usable keys | Designed, test to write | `DESIGN.md` section 3 |
 | Guarantee: reported usage = requests served | Designed, test to write | `DESIGN.md` section 3 |
 | Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | To do (30 Dec) | `PERF.md` |
-| Fixed contract (`/v1/quote`, create-key, `/usage`) | Designed | `DESIGN.md` section 4 |
+| Fixed contract (`/v1/quote`, create-key, `/usage`) | Done | `DESIGN.md` section 4, `app/` |
 | Stack, ruff and mypy clean, `docker compose up` | Done; CI runs ruff, mypy, pytest | `pyproject.toml`, `docker-compose.yml`, `.github/workflows/ci.yml` |
 | DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
 | Tests proving each guarantee | To do (29 Dec) | `tests/` |
