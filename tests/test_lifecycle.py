@@ -174,6 +174,7 @@ def test_keys_that_cannot_be_rotated(
     expired, _ = make_key(100, 100, 1000)
     for grace in (-1, 7 * DAY + 1, "soon"):
         assert rotate(key_id(expired), {"grace_seconds": grace}) == (422, "invalid_request")
+    assert rotate(key_id(expired), {"grace": 0}) == (422, "invalid_request")  # wrong field name
     end_grace(expired)
     assert rotate(key_id(expired)) == (409, "key_not_active")
 

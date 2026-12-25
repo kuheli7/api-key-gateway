@@ -137,9 +137,9 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 `POST /admin/orgs` (name taken → `409`), `GET /admin/orgs/{id}` (keys without secrets), `PUT /admin/orgs/{id}/plan`, `GET|POST /admin/plans`, `PATCH /admin/plans/{name}`, `GET /healthz`, `GET /metrics`, and:
 
 * `POST /admin/keys/{key_id}/rotate {grace_seconds?}` → `201` with the new key, plus `rotated_from` and `old_key_expires_at`.
-  * Unknown key → `404`. Grace outside 0 to 7 days → `422`.
+  * Unknown key → `404`. Grace outside 0 to 7 days, or an unknown field → `422`.
   * Revoked or expired key → `409 key_not_active`.
-  * Already rotated and still in grace → `409 key_already_rotated`, with the new `key_id` in `details`. So a repeated or parallel call can't create extra keys (the row is locked while rotating, with `FOR NO KEY UPDATE`, so the customer's usage writes for that key don't wait). If the first response was lost, rotate that new key.
+  * Already rotated and still in grace → `409 key_already_rotated`, with the new `key_id` in `details`. So a repeated or parallel call can't create extra keys (the row is locked while rotating, with `FOR NO KEY UPDATE`, so the customer's usage writes for that key don't wait). If the first response was lost, rotate that new key. If the new key was revoked while the old one is in grace, neither can be rotated: make a key with `POST /admin/keys {org_id}`.
 * `POST /admin/keys/{key_id}/revoke` → `200`.
   * Revoking twice is fine and keeps the first `revoked_at`. Unknown key → `404`.
   * Revoking a key in grace ends its grace. It never affects the org's other keys, including the one that replaced it.

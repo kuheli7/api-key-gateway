@@ -66,6 +66,7 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 **Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
 - [x] Rotate, revoke, move an org to another plan, edit a plan (26 Dec, two days early).
 - [ ] Guarantee tests: limits with 3 instances, database dump, usage across restarts and retries (29 Dec).
+- [ ] The log filter that masks keys (DESIGN.md 2.2), needed for the log scan in the dump test (29 Dec).
 - [ ] Load script at 200 rps: baseline, find one real bottleneck, fix it, re-measure, `PERF.md` (30 Dec).
 - [ ] `LIMITATIONS.md`, `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
 

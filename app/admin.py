@@ -59,6 +59,9 @@ class CreateKeyResponse(BaseModel):
 
 
 class RotateKeyRequest(BaseModel):
+    # A typo in the field name must not quietly give a leaked key the default 24 hours.
+    model_config = ConfigDict(extra="forbid")
+
     grace_seconds: int = Field(default=DEFAULT_GRACE_SECONDS, ge=0, le=MAX_GRACE_SECONDS)
 
 
