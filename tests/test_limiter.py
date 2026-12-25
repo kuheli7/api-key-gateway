@@ -151,7 +151,7 @@ def test_only_one_request_rebuilds(client: TestClient, make_key: MakeKey) -> Non
 
 
 def test_failed_request_gives_the_count_back(client: TestClient, make_key: MakeKey) -> None:
-    key, org_id = make_key(20, 40, 1000)
+    key, org_id = make_key(1, 40, 1000)  # 1 token a second, so none comes back during the test
     assert client.get("/v1/quote", headers=bearer(key)).status_code == 200
     response = client.get("/v1/quote", params={"symbol": "1"}, headers=bearer(key))
     assert response.status_code == 422

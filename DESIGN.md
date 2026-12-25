@@ -2,7 +2,7 @@
 
 API-key gateway for a read-only quotes API. Several identical FastAPI instances sit behind nginx. Postgres is the record of orgs, plans, keys and usage. Redis holds only the limiter counters.
 
-Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (24 Dec): tables, key creation and check, org and plan endpoints, limiter, usage write, `GET /usage`. Not built yet: rotate/revoke, plan changes.
+Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (26 Dec): every endpoint in section 4 except `GET /metrics`. The key cache (2.3) is not built, so for now a revoked key or a changed plan applies from the very next request; the 5 s below is the promise if the cache is added.
 
 ## 1. The core idea (read this first)
 
@@ -136,13 +136,15 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 
 `POST /admin/orgs` (name taken → `409`), `GET /admin/orgs/{id}` (keys without secrets), `PUT /admin/orgs/{id}/plan`, `GET|POST /admin/plans`, `PATCH /admin/plans/{name}`, `GET /healthz`, `GET /metrics`, and:
 
-* `POST /admin/keys/{key_id}/rotate {grace_seconds?}` → `201` with the new key.
+* `POST /admin/keys/{key_id}/rotate {grace_seconds?}` → `201` with the new key, plus `rotated_from` and `old_key_expires_at`.
   * Unknown key → `404`. Grace outside 0 to 7 days → `422`.
   * Revoked or expired key → `409 key_not_active`.
-  * Already rotated and still in grace → `409 key_already_rotated`, with the new `key_id` in `details`. So a repeated or parallel call can't create extra keys (the row is locked while rotating). If the first response was lost, rotate that new key.
+  * Already rotated and still in grace → `409 key_already_rotated`, with the new `key_id` in `details`. So a repeated or parallel call can't create extra keys (the row is locked while rotating, with `FOR NO KEY UPDATE`, so the customer's usage writes for that key don't wait). If the first response was lost, rotate that new key.
 * `POST /admin/keys/{key_id}/revoke` → `200`.
   * Revoking twice is fine and keeps the first `revoked_at`. Unknown key → `404`.
   * Revoking a key in grace ends its grace. It never affects the org's other keys, including the one that replaced it.
+* `PUT /admin/orgs/{id}/plan {plan}` → `200` with the org. Unknown org → `404`. Unknown plan → `422`.
+* `PATCH /admin/plans/{name}` with any of `rate_per_sec`, `burst`, `monthly_quota` → `200` with the plan. It applies to every org on that plan. Unknown plan → `404`. Nothing to change, or any other field (a typo, a new `name`) → `422`.
 
 ### 4.3 Headers
 

@@ -64,7 +64,7 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 - [x] `GET /usage`: this month, per key, and by day or hour for a chosen period (24 Dec).
 
 **Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
-- [ ] Rotate, revoke, move an org to another plan, edit a plan (28 Dec).
+- [x] Rotate, revoke, move an org to another plan, edit a plan (26 Dec, two days early).
 - [ ] Guarantee tests: limits with 3 instances, database dump, usage across restarts and retries (29 Dec).
 - [ ] Load script at 200 rps: baseline, find one real bottleneck, fix it, re-measure, `PERF.md` (30 Dec).
 - [ ] `LIMITATIONS.md`, `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
@@ -83,12 +83,12 @@ If the mid-month requirement change arrives, it comes first.
 
 | Requirement | Status | Where |
 |---|---|---|
-| Operators create orgs and keys; each org on a plan | Designed | `DESIGN.md` sections 2, 4 |
+| Operators create orgs and keys; each org on a plan | Done | `app/admin.py`, `tests/test_admin_keys.py`, `tests/test_admin_orgs_plans.py` |
 | Developers call the API with a key | Done | `app/auth.py`, `tests/test_quote.py` |
 | Short-term rate limit and monthly allowance; clear 429 with when to retry | Done | `app/limiter.py`, `tests/test_limiter.py` |
-| Rotate without breaking clients; revoke | Designed | `DESIGN.md` section 2 |
+| Rotate without breaking clients; revoke | Done | `app/admin.py`, `tests/test_lifecycle.py` |
 | Usage over time and what is left this month | Done | `app/usage_api.py`, `tests/test_usage_api.py` |
-| Operators change a plan | Designed | `DESIGN.md` section 2 |
+| Operators change a plan | Done | `app/admin.py`, `tests/test_lifecycle.py` |
 | Several instances behind a load balancer | Designed | `DESIGN.md` section 2 |
 | Guarantee: limits correct with several instances | Designed, test to write | `DESIGN.md` section 3 |
 | Guarantee: database dump reveals no usable keys | Designed, test to write | `DESIGN.md` section 3 |

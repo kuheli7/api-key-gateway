@@ -15,6 +15,12 @@ from app.keys import hash_secret, parse_key
 from app.limiter import Limits
 from app.models import ApiKey, Org, Plan
 
+# The one rule for "this key works", used here and by rotation. now() is Postgres's clock, the
+# same clock that rotation uses to set expires_at, so the instances' own clocks never matter.
+KEY_IS_ACTIVE = ApiKey.revoked_at.is_(None) & (
+    ApiKey.expires_at.is_(None) | (ApiKey.expires_at > func.now())
+)
+
 
 def invalid_key() -> ApiError:
     """One answer for every failure (missing, malformed, unknown, wrong secret, revoked, expired),
@@ -55,17 +61,11 @@ async def require_api_key(
         raise invalid_key()
     key_id, secret = parsed
 
-    # Revoked and expired keys are filtered here. now() is Postgres's clock, the same clock
-    # that rotation uses to set expires_at, so the instances' own clocks never matter.
     query = (
         select(ApiKey.secret_hash, ApiKey.org_id, Plan.rate_per_sec, Plan.burst, Plan.monthly_quota)
         .join(Org, Org.id == ApiKey.org_id)
         .join(Plan, Plan.id == Org.plan_id)
-        .where(
-            ApiKey.key_id == key_id,
-            ApiKey.revoked_at.is_(None),
-            (ApiKey.expires_at.is_(None)) | (ApiKey.expires_at > func.now()),
-        )
+        .where(ApiKey.key_id == key_id, KEY_IS_ACTIVE)
     )
     # A short session of its own, so the connection goes back to the pool before the limit
     # check (which may wait up to 1 s for a counter rebuild that needs a connection itself).
