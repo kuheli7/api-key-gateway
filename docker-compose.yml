@@ -66,6 +66,12 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    # So nginx starts only when the app really answers (the image has no curl).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   nginx:
     image: nginx:1.27
@@ -74,4 +80,5 @@ services:
     ports:
       - "8000:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy

@@ -65,7 +65,7 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 
 **Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
 - [x] Rotate, revoke, move an org to another plan, edit a plan (26 Dec, two days early).
-- [x] Guarantee tests against the real stack, also in CI: limits with 3 instances, database dump, usage across restarts and retries (26 Dec). They found three bugs, now fixed: `500` instead of `503` while Postgres restarts, nginx dropping healthy instances for 10 s, and the 3 s limit cutting off an answer already being sent.
+- [x] Guarantee tests against the real stack, also in CI: limits with 3 instances, database dump, usage across restarts and retries (26 Dec). They found four bugs, now fixed: the migration could start before a new Postgres was ready, `500` instead of `503` while Postgres restarts, nginx dropping healthy instances for 10 s, and the 3 s limit cutting off an answer already being sent.
 - [x] Keys and secrets masked in the logs (DESIGN.md 2.2) (26 Dec).
 - [ ] Load script at 200 rps: baseline, find one real bottleneck, fix it, re-measure, `PERF.md` (30 Dec).
 - [ ] `LIMITATIONS.md`, `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
