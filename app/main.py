@@ -13,6 +13,7 @@ from app.config import check_settings, redis_url
 from app.db import make_engine
 from app.errors import install_error_handling
 from app.limiter import Limiter
+from app.logs import set_up_logging
 
 REDIS_TIMEOUT = 0.25  # seconds (DESIGN.md section 2.3)
 
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()
 
 
+set_up_logging()
 app = FastAPI(title="API-key gateway", lifespan=lifespan)
 install_error_handling(app)
 app.include_router(admin.router)

@@ -53,7 +53,7 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 | Missing secrets | Startup **fails** if `ADMIN_TOKEN` or the pepper is not set. `APP_ENV` is `prod` unless set to `dev`, and in `prod` the dev values from `docker-compose.yml` are refused too. Compose, CI and the tests set `APP_ENV=dev`, so `docker compose up` works with no setup. |
 | Operators | One shared admin token in the `X-Admin-Token` header, compared in constant time (`hmac.compare_digest`). No per-operator accounts. |
 | Where the key goes | Header only (`Authorization: Bearer` or `X-API-Key`). A key in the query string is not accepted, because URLs end up in logs. |
-| Secrets in logs | Headers and query strings are never logged, by the app or by nginx. As a second safety net, a log filter replaces anything shaped like a key with `qk_<key_id>_***`, and the admin token with `***`. |
+| Secrets in logs | Headers and query strings are never logged, by the app or by nginx. As a second safety net, the app's log formatter replaces anything shaped like a key with `qk_<key_id>_***`, and the admin token and the pepper with `***`, also inside tracebacks. nginx does the same for a key pasted into a path. |
 | Rotation | `rotate` creates a new key for the same org and sets the old key's `expires_at = now + grace`. Grace defaults to 24 h, with a range of 0 to 7 days. Both keys work during the grace period, and usage is shown per key, so the operator can see when the old key stops being used. |
 | Revocation | Sets `revoked_at`. **Every instance rejects the key within 5 s** (the key cache, section 2.3). Tested. |
 | Customers seeing usage | `GET /usage` with their own API key shows only their own org. |
@@ -62,7 +62,7 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 
 | Topic | Decision |
 |---|---|
-| Several instances | nginx in front of 3 API containers. No instance keeps state that affects correctness. nginx has `proxy_next_upstream off`, so it never re-sends a request to a second instance, which would serve and count it twice. The client retries instead, and a retry is a new request. |
+| Several instances | nginx in front of 3 API containers. No instance keeps state that affects correctness. nginx has `proxy_next_upstream off`, so it never re-sends a request to a second instance, which would serve and count it twice. The client retries instead, and a retry is a new request. nginx stops using an instance for 2 s after 3 failures. Its default (10 s after 1) turned one broken connection per instance into a 6 s outage when Postgres restarted. |
 | Key cache | Each instance keeps **successful** key lookups (hash, org, plan, expiry) in memory for at most 5 s, and never past the key's `expires_at`. The HMAC is still checked on every request. Failed lookups are not cached, so a new key works at once. At most 10,000 entries. |
 | Timeouts | Redis call 250 ms. Postgres: 500 ms to wait for a free connection in the pool (2 s to open a new one), 500 ms per statement. Two exceptions: the rebuild's `COUNT(*)` (5 s), which runs outside the request, and the counting queries of `GET /usage` (2 s each), because a full `pro` month is 2 million rows. Whole request in the app: **3 s**, then `503`. nginx: **5 s**, then `504`. The app always gives up first, so the client gets our `503` and not a `504`. If the 3 s run out during the usage write, the write is retried once instead of being dropped half-way, so `unavailable` always means "not counted". |
 | No limiter retry | A limiter call that times out is not retried and not given back, because it may already have counted. This can only make the limit slightly stricter. |
@@ -80,11 +80,13 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 
 ## 3. Guarantees, stated so a test can check them
 
+The tests for G1, G2 and G3 are in `guarantees/`. They run against the real stack: `docker compose up -d --build --wait`, then `pytest guarantees`. CI runs them too.
+
 **G1. Limits are correct with several instances.**
 * (a) For one org, requests admitted in any window of T seconds ≤ `burst + rate_per_sec × T`.
 * (b) For one org, `2xx` responses in a calendar month ≤ the plan's allowance.
 * Why: every instance uses the same Redis keys, and check-and-take is one atomic script.
-* Test: 3 instances behind nginx, many concurrent clients on one org, counting `200`s against (a) and (b). For (b), the test uses its own plan with a burst bigger than the allowance, so only the monthly limit applies: with an allowance of 100 and 300 requests sent, exactly 100 get `200`.
+* Test: 3 instances behind nginx, many concurrent clients on one org, counting `200`s against (a) and (b). For (b), the test uses its own plan with a burst bigger than the allowance, so only the monthly limit applies: with an allowance of 100 and 300 requests sent, exactly 100 get `200`. If a request fails, it can be one fewer, never one more: a limiter call that times out may already have counted (2.3). The same after a Redis restart: 60 of 100 used before, 40 left after.
 * More tests: a give-back across midnight changes only the old month; a give-back after a Redis flush leaves no -1; after a flush, 100 parallel requests cause one `COUNT(*)`.
 * Known gaps, for LIMITATIONS: after a Redis restart, (a) allows one extra burst, and (b) can go over by at most the number of requests in flight at that moment (they are missing from the rebuilt count, and one that then fails is still subtracted from it). After a plan change, the old limits can apply for up to 5 s.
 
@@ -97,7 +99,7 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 * For any period: `2xx received by clients ≤ GET /usage total ≤ 2xx received + ambiguous outcomes`.
 * An ambiguous outcome is one where the row may or may not have been committed: a connection error or client timeout, a `502`/`504` from nginx, or our `503 usage_unconfirmed` (Postgres's reply to the commit was lost). Every other error means the request was not counted.
 * Why: the row commits before a `2xx` leaves. `request_id` is made by the server and is the primary key, so retrying the insert can't count twice. Rejected requests are never written, and nginx never re-sends.
-* Test: load with clients that retry on `429`, `502` and `503`. During the run, kill one API instance and restart Redis. The client counts `2xx` and ambiguous outcomes, and the totals are compared with `GET /usage`.
+* Test: load with clients that retry on `429`, `502` and `503`. During the run, kill one API instance and restart Redis and Postgres. Then compare every answer's `X-Request-ID` with the rows in `usage_events`: every `2xx` has a row, no refused request has one, and any extra row belongs to an ambiguous outcome. `GET /usage` must report exactly those rows.
 
 **G4. Overhead under 10 ms p95 at 200 rps.**
 * "Overhead" = everything the gateway adds to a request: key check + limit check + usage write. This is the stricter reading, because it includes the write. Building the quote is not included.

@@ -10,7 +10,9 @@ services:
     volumes:
       - ./postgres/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gateway"]
+      # -h: over TCP. On its first start, Postgres sets itself up with a temporary server that only
+      # listens on a local socket; without -h that one already looks healthy, and migrate starts too early.
+      test: ["CMD-SHELL", "pg_isready -U gateway -h 127.0.0.1"]
       interval: 5s
       timeout: 5s
       retries: 10

@@ -41,3 +41,18 @@ jobs:
       - run: ruff format --check .
       - run: mypy
       - run: pytest
+
+  # The guarantees in DESIGN.md section 3, against the real stack with three API instances.
+  guarantees:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: docker compose up -d --build --wait
+      - run: pytest guarantees
+      - run: docker compose logs --tail 200
+        if: failure()

@@ -175,6 +175,22 @@ def test_give_back_never_goes_below_zero(client: TestClient) -> None:
     assert month_count(org_id) == "0"
 
 
+def test_give_back_after_midnight_corrects_the_old_month(client: TestClient) -> None:
+    org_id = uuid.uuid4()
+    old = datetime(2026, 11, 30, 23, 59, 59, tzinfo=UTC)  # admitted here, failed in December
+    new = datetime(2026, 12, 1, 0, 0, 1, tzinfo=UTC)
+    admission = Admission(org_id, Limits(1, 1, 10), old, quota_key(org_id, old), 0, 5, 0)
+    with redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True) as r:
+        r.set(quota_key(org_id, old), 5)
+        r.set(quota_key(org_id, new), 2)
+
+        async def give_back(limiter: Limiter) -> None:
+            await limiter.give_back(admission)
+
+        asyncio.run(with_limiter(give_back))
+        assert (r.get(quota_key(org_id, old)), r.get(quota_key(org_id, new))) == ("4", "2")
+
+
 def test_redis_down_fails_closed(
     client: TestClient, make_key: MakeKey, monkeypatch: pytest.MonkeyPatch
 ) -> None:

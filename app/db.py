@@ -29,6 +29,7 @@ def make_engine() -> AsyncEngine:
     return create_async_engine(
         database_url(),
         pool_timeout=POOL_TIMEOUT,
+        hide_parameters=True,  # no values from a query in error texts, which end up in logs
         connect_args={
             "timeout": CONNECT_TIMEOUT,
             "server_settings": {"statement_timeout": str(STATEMENT_TIMEOUT_MS)},

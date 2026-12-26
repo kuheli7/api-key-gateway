@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from http import HTTPStatus
 
+import asyncpg
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -26,9 +27,20 @@ log = logging.getLogger(__name__)
 REQUEST_DEADLINE = 3.0
 
 # Postgres can't be reached or is too slow: a timed-out statement (OperationalError), a broken
-# connection (InterfaceError), no free connection in the pool (TimeoutError), or a connection
-# that can't be opened (OSError). Other database errors are bugs and stay 500.
-DATABASE_UNAVAILABLE = (db.OperationalError, db.InterfaceError, db.TimeoutError, OSError)
+# connection (InterfaceError), no free connection in the pool (TimeoutError), a connection that
+# can't be opened (OSError), or one that Postgres is just closing (InternalError). Other database
+# errors are bugs and stay 500.
+DATABASE_UNAVAILABLE = (
+    db.OperationalError,
+    db.InterfaceError,
+    db.InternalError,
+    db.TimeoutError,
+    OSError,
+    # While a connection is being opened, asyncpg's own errors come through as they are:
+    asyncpg.OperatorInterventionError,  # Postgres is starting or shutting down
+    asyncpg.InsufficientResourcesError,  # it has too many connections
+    asyncpg.PostgresConnectionError,  # the connection broke
+)
 
 # Codes for errors that FastAPI or Starlette raise themselves (unknown route, wrong method).
 FRAMEWORK_CODES = {404: "not_found", 405: "method_not_allowed"}
@@ -130,6 +142,8 @@ class Deadline:
     A plain ASGI middleware, so the time limit cancels the route itself, not just the wait for
     it. The usage write catches that and finishes its retry (app/usage.py), so a request that
     may have been counted never gets "unavailable", which means "not counted".
+
+    Once an answer has started, it is allowed to finish: cutting it off would break it.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -139,20 +153,16 @@ class Deadline:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        started = False
-
-        async def send_and_note(message: Message) -> None:
-            nonlocal started
-            if message["type"] == "http.response.start":
-                started = True
-            await send(message)
-
         try:
-            async with asyncio.timeout(REQUEST_DEADLINE):
-                await self.app(scope, receive, send_and_note)
+            async with asyncio.timeout(REQUEST_DEADLINE) as deadline:
+
+                async def send_and_disarm(message: Message) -> None:
+                    if message["type"] == "http.response.start" and not deadline.expired():
+                        deadline.reschedule(None)
+                    await send(message)
+
+                await self.app(scope, receive, send_and_disarm)
         except TimeoutError:
-            if started:
-                raise
             log.warning("request ran out of time")
             await unavailable_response(Request(scope))(scope, receive, send)
 

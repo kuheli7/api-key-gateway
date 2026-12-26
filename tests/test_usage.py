@@ -2,10 +2,14 @@
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 
+import asyncpg
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import InternalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import errors, usage
@@ -96,6 +100,49 @@ def test_deadline_answers_503(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.json()["error"] == "unavailable"
     assert response.headers["Retry-After"] == "1"
     assert response.headers["X-Request-ID"] == response.json()["request_id"]
+
+
+def test_deadline_does_not_cut_off_a_started_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(errors, "REQUEST_DEADLINE", 0.2)
+    app_with_slow_body = FastAPI()
+    install_error_handling(app_with_slow_body)
+
+    async def body() -> AsyncIterator[str]:
+        yield "first "
+        await asyncio.sleep(0.5)
+        yield "last"
+
+    @app_with_slow_body.get("/slow-body")
+    async def slow_body() -> StreamingResponse:
+        return StreamingResponse(body())
+
+    with TestClient(app_with_slow_body) as slow_client:
+        response = slow_client.get("/slow-body")
+    assert (response.status_code, response.text) == (200, "first last")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.CannotConnectNowError("the database system is starting up"),
+        asyncpg.TooManyConnectionsError("too many clients already"),
+        InternalError("SELECT 1", None, Exception("another operation is in progress")),
+        ConnectionRefusedError(),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_postgres_restarting_is_a_503(error: Exception) -> None:
+    broken_app = FastAPI()
+    install_error_handling(broken_app)
+
+    @broken_app.get("/broken")
+    async def broken() -> None:
+        raise error
+
+    with TestClient(broken_app) as broken_client:
+        response = broken_client.get("/broken")
+    assert (response.status_code, response.json()["error"]) == (503, "unavailable")
+    assert response.headers["Retry-After"] == "1"
 
 
 def test_deadline_during_the_usage_write(

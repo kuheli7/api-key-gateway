@@ -65,8 +65,8 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 
 **Week 5 (Mon 28 - Thu 31 Dec): lifecycle, proof, finish**
 - [x] Rotate, revoke, move an org to another plan, edit a plan (26 Dec, two days early).
-- [ ] Guarantee tests: limits with 3 instances, database dump, usage across restarts and retries (29 Dec).
-- [ ] The log filter that masks keys (DESIGN.md 2.2), needed for the log scan in the dump test (29 Dec).
+- [x] Guarantee tests against the real stack, also in CI: limits with 3 instances, database dump, usage across restarts and retries (26 Dec). They found three bugs, now fixed: `500` instead of `503` while Postgres restarts, nginx dropping healthy instances for 10 s, and the 3 s limit cutting off an answer already being sent.
+- [x] Keys and secrets masked in the logs (DESIGN.md 2.2) (26 Dec).
 - [ ] Load script at 200 rps: baseline, find one real bottleneck, fix it, re-measure, `PERF.md` (30 Dec).
 - [ ] `LIMITATIONS.md`, `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
 
@@ -90,15 +90,15 @@ If the mid-month requirement change arrives, it comes first.
 | Rotate without breaking clients; revoke | Done | `app/admin.py`, `tests/test_lifecycle.py` |
 | Usage over time and what is left this month | Done | `app/usage_api.py`, `tests/test_usage_api.py` |
 | Operators change a plan | Done | `app/admin.py`, `tests/test_lifecycle.py` |
-| Several instances behind a load balancer | Designed | `DESIGN.md` section 2 |
-| Guarantee: limits correct with several instances | Designed, test to write | `DESIGN.md` section 3 |
-| Guarantee: database dump reveals no usable keys | Designed, test to write | `DESIGN.md` section 3 |
-| Guarantee: reported usage = requests served | Designed, test to write | `DESIGN.md` section 3 |
+| Several instances behind a load balancer | Done | `docker-compose.yml`, `nginx/nginx.conf` |
+| Guarantee: limits correct with several instances | Done, tested | `guarantees/test_g1_limits.py` |
+| Guarantee: database dump reveals no usable keys | Done, tested | `guarantees/test_g2_dump.py` |
+| Guarantee: reported usage = requests served | Done, tested | `guarantees/test_g3_usage.py` |
 | Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | To do (30 Dec) | `PERF.md` |
 | Fixed contract (`/v1/quote`, create-key, `/usage`) | Done | `DESIGN.md` section 4, `app/` |
-| Stack, ruff and mypy clean, `docker compose up` | Done; CI runs ruff, mypy, pytest | `pyproject.toml`, `docker-compose.yml`, `.github/workflows/ci.yml` |
+| Stack, ruff and mypy clean, `docker compose up` | Done; CI runs ruff, mypy, pytest and the guarantee tests | `pyproject.toml`, `docker-compose.yml`, `.github/workflows/ci.yml` |
 | DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
-| Tests proving each guarantee | To do (29 Dec) | `tests/` |
+| Tests proving each guarantee | G1 to G3 done; G4 (speed) with the load test (30 Dec) | `guarantees/`, `tests/` |
 | README, CI workflow | CI done; README to do (31 Dec) | `.github/workflows/ci.yml` |
 | LIMITATIONS.md | To do (31 Dec) | |
 | Live walkthrough with an on-the-spot change | To do | |
