@@ -51,7 +51,8 @@ async def record_usage(
         log.warning("usage write failed (%s), retrying once", type(exc).__name__)
     try:
         await insert_usage(maker, row)
-    except Exception as exc:
+    except (Exception, asyncio.CancelledError) as exc:
+        # Also when the 3 s end here: this row may be committed too, so never "unavailable".
         log.error("usage write failed twice (%s)", type(exc).__name__)
         raise ApiError(
             503,

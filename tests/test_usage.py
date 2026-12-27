@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import asyncpg
 import pytest
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import errors, usage
 from app.errors import install_error_handling
 from app.keys import generate_key
+from app.limiter import Admission, Limits
 from app.main import app
 from tests.conftest import MakeKey, bearer, fetch_sql, month_count
 
@@ -170,6 +172,36 @@ def test_deadline_during_the_usage_write(
     assert response.status_code == 200
     assert calls == 2
     assert len(usage_rows(org_id)) == 2
+
+
+def test_deadline_during_the_retry_is_unconfirmed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first write fails and time runs out in the retry. That row may be committed, so the
+    client must not get "unavailable", which means "not counted"."""
+    calls = 0
+
+    async def fails_then_hangs(
+        maker: async_sessionmaker[AsyncSession], row: dict[str, object]
+    ) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ConnectionResetError("connection broke")
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(usage, "insert_usage", fails_then_hangs)
+    monkeypatch.setattr(errors, "REQUEST_DEADLINE", 0.2)
+    writing_app = FastAPI()
+    install_error_handling(writing_app)
+
+    @writing_app.get("/write")
+    async def write() -> None:
+        admission = Admission(uuid.uuid4(), Limits(1, 1, 1), datetime.now(UTC), "quota", 0, 1, 0)
+        await usage.record_usage(async_sessionmaker(), uuid.uuid4(), "key", admission)
+
+    with TestClient(writing_app) as writing_client:
+        response = writing_client.get("/write")
+    assert (response.status_code, response.json()["error"]) == (503, "usage_unconfirmed")
+    assert calls == 2
 
 
 def test_postgres_down_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

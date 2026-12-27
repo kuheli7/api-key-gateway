@@ -68,7 +68,8 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 - [x] Guarantee tests against the real stack, also in CI: limits with 3 instances, database dump, usage across restarts and retries (26 Dec). They found four bugs, now fixed: the migration could start before a new Postgres was ready, `500` instead of `503` while Postgres restarts, nginx dropping healthy instances for 10 s, and the 3 s limit cutting off an answer already being sent.
 - [x] Keys and secrets masked in the logs (DESIGN.md 2.2) (26 Dec).
 - [ ] Load script at 200 rps: baseline, find one real bottleneck, fix it, re-measure, `PERF.md` (30 Dec).
-- [ ] `LIMITATIONS.md`, `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
+- [x] `LIMITATIONS.md` (27 Dec, four days early). Writing it turned up one more bug, now fixed: if the 3 s ran out during the retry of the usage write, a request that may have been counted was answered `unavailable` ("not counted").
+- [ ] `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
 
 **Sat 2 Jan: final check (ruff, mypy, tests, CI, this checklist) and submit.**
 
@@ -100,6 +101,6 @@ If the mid-month requirement change arrives, it comes first.
 | DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
 | Tests proving each guarantee | G1 to G3 done; G4 (speed) with the load test (30 Dec) | `guarantees/`, `tests/` |
 | README, CI workflow | CI done; README to do (31 Dec) | `.github/workflows/ci.yml` |
-| LIMITATIONS.md | To do (31 Dec) | |
+| LIMITATIONS.md | Done; update after the load test | `LIMITATIONS.md` |
 | Live walkthrough with an on-the-spot change | To do | |
 | Mid-month requirement change | Not received yet | |
