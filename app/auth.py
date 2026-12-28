@@ -14,6 +14,7 @@ from app.errors import ApiError
 from app.keys import hash_secret, parse_key
 from app.limiter import Limits
 from app.models import ApiKey, Org, Plan
+from app.timing import timed
 
 # The one rule for "this key works", used here and by rotation. now() is Postgres's clock, the
 # same clock that rotation uses to set expires_at, so the instances' own clocks never matter.
@@ -70,10 +71,12 @@ async def require_api_key(
     # A short session of its own, so the connection goes back to the pool before the limit
     # check (which may wait up to 1 s for a counter rebuild that needs a connection itself).
     maker: async_sessionmaker[AsyncSession] = request.app.state.sessionmaker
-    async with maker() as session:
-        row = (await session.execute(query)).one_or_none()
-    # compare_digest takes the same time however many bytes match.
-    if row is None or not hmac.compare_digest(row.secret_hash, hash_secret(secret, key_pepper())):
-        raise invalid_key()
+    with timed(request, "key"):
+        async with maker() as session:
+            row = (await session.execute(query)).one_or_none()
+        # compare_digest takes the same time however many bytes match.
+        given = hash_secret(secret, key_pepper())
+        if row is None or not hmac.compare_digest(row.secret_hash, given):
+            raise invalid_key()
     limits = Limits(row.rate_per_sec, row.burst, row.monthly_quota)
     return Caller(key_id=key_id, org_id=row.org_id, limits=limits)

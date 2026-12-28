@@ -1,0 +1,32 @@
+name: load test
+
+# Started by hand (gh workflow run load.yml): the result depends on the machine, so a slow runner
+# must not turn the normal CI red. Three machines, because no two of them are equally fast.
+on: workflow_dispatch
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    defaults:
+      run:
+        shell: bash  # with pipefail, so "| tee" does not hide a failed test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: |
+          lscpu | grep -E '^(Model name|CPU\(s\))'
+          free -h | grep Mem
+      - run: docker compose up -d --build --wait
+        env:
+          DEBUG_TIMING: "1"
+      - run: pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: docker compose logs --tail 100
+        if: failure()

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.auth import Caller, require_api_key
 from app.errors import ApiError
 from app.limiter import Limiter
+from app.timing import add_timing_header, timed
 from app.usage import record_usage
 
 router = APIRouter(prefix="/v1")
@@ -43,7 +44,8 @@ async def get_quote(
 ) -> Quote:
     # DESIGN.md section 1: key (401), then limits (429), then validation (422), then serve.
     limiter: Limiter = request.app.state.limiter
-    admission = await limiter.admit(caller.org_id, caller.limits)
+    with timed(request, "limit"):
+        admission = await limiter.admit(caller.org_id, caller.limits)
     try:
         # The symbol is checked here, after the key and the limits, so a bad parameter can't
         # skip either check (FastAPI's own validation would answer 422 before both).
@@ -59,6 +61,8 @@ async def get_quote(
     # Step 5, outside the try above: a failed write keeps the month count, because the row
     # may have been committed anyway. The 200 leaves only after the row is committed.
     request_id = uuid.UUID(request.state.request_id)
-    await record_usage(request.app.state.sessionmaker, request_id, caller.key_id, admission)
+    with timed(request, "write"):
+        await record_usage(request.app.state.sessionmaker, request_id, caller.key_id, admission)
     response.headers.update(admission.headers())
+    add_timing_header(request, response)
     return quote

@@ -61,6 +61,8 @@ services:
       APP_ENV: dev
       KEY_PEPPER: dev-pepper-change-me
       ADMIN_TOKEN: dev-admin-token
+      # 1 = send the time each step took in a Server-Timing header (for the load test).
+      DEBUG_TIMING: ${DEBUG_TIMING:-0}
     depends_on:
       migrate:
         condition: service_completed_successfully

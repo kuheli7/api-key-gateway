@@ -30,6 +30,17 @@ def test_valid_key_gets_a_quote(client: TestClient, api_key: str) -> None:
         assert 10 <= body["price"] < 1000
 
 
+def test_timing_header_only_when_asked_for(
+    client: TestClient, api_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert "Server-Timing" not in client.get("/v1/quote", headers=bearer(api_key)).headers
+    monkeypatch.setenv("DEBUG_TIMING", "1")
+    header = client.get("/v1/quote", headers=bearer(api_key)).headers["Server-Timing"]
+    ms = {part.split(";dur=")[0]: float(part.split(";dur=")[1]) for part in header.split(", ")}
+    assert list(ms) == ["gw", "key", "limit", "write"]
+    assert ms["gw"] == pytest.approx(ms["key"] + ms["limit"] + ms["write"], abs=0.03)
+
+
 def test_symbol(client: TestClient, api_key: str) -> None:
     ok = client.get("/v1/quote", params={"symbol": "msft"}, headers=bearer(api_key))
     assert ok.json()["symbol"] == "MSFT"
