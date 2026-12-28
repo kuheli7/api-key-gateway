@@ -1,6 +1,6 @@
 # LIMITATIONS
 
-How the system can still fail, as built on 27 Dec 2026. The speed guarantee (G4) is not measured yet; the results will go in `PERF.md`.
+How the system can still fail, as built on 27 Dec 2026. The speed guarantee (G4) has a first measurement in `PERF.md`; one fix and a second measurement are still to come.
 
 ## 1. Limits and usage
 

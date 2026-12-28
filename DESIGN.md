@@ -103,7 +103,7 @@ The tests for G1, G2 and G3 are in `guarantees/`. They run against the real stac
 
 **G4. Overhead under 10 ms p95 at 200 rps.**
 * "Overhead" = everything the gateway adds to a request: key check + limit check + usage write. This is the stricter reading, because it includes the write. Building the quote is not included.
-* Measured on the server: each instance times those steps and returns them in a `Server-Timing: gw;dur=<ms>` header. The header is sent only with `DEBUG_TIMING=1`, which is off by default and on for the load test.
+* Measured on the server: each instance times those steps and returns them in a `Server-Timing` header: `gw` (the sum), `key`, `limit` and `write`, in ms. The header is sent only with `DEBUG_TIMING=1`, which is off by default and on for the load test.
 * A Python load script sends at a fixed 200 rps through nginx to 3 instances. It is open loop: each request leaves on schedule even if earlier ones are slow, so slow responses can't hide.
 * Each run is 10 s of warm-up, then 60 s measured. I report p50, p95 and p99 of gateway time and of end-to-end time, plus the machine used.
 * Then: measure a baseline, find one real bottleneck, fix it, measure again. The numbers go in `PERF.md`.
