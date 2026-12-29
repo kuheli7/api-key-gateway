@@ -9,6 +9,9 @@ on:
       before:
         description: The commit to compare with (full SHA)
         default: bb89fdd33cb94d31e021ce2a8c494f9052196f8a
+      postgres_delay_ms:
+        description: Network delay to Postgres, as if it were on another machine (0 = none)
+        default: "0"
 
 jobs:
   load:
@@ -35,18 +38,30 @@ jobs:
           cache: pip
           cache-dependency-path: after/pyproject.toml
       - run: pip install -e "./after[dev]"
+      - if: inputs.postgres_delay_ms != '0'
+        run: sudo modprobe sch_netem || { sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)" && sudo modprobe sch_netem; }
       - run: |
           lscpu | grep -E '^(Model name|CPU\(s\))'
           free -h | grep Mem
       - name: Measure both, each on a fresh stack
         env:
           DEBUG_TIMING: "1"
+          DELAY_MS: ${{ inputs.postgres_delay_ms }}
         run: |
           for version in ${{ matrix.order }}; do
             cd "$GITHUB_WORKSPACE/$version"
             docker compose up -d --build --wait
+            if [ "$DELAY_MS" != 0 ]; then
+              # Every reply from Postgres leaves its container DELAY_MS later.
+              postgres=$(docker compose ps -q postgres)
+              pid=$(docker inspect -f '{{.State.Pid}}' "$postgres")
+              sudo nsenter -t "$pid" -n tc qdisc add dev eth0 root netem delay "${DELAY_MS}ms"
+              ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$postgres")
+              echo "Postgres ping: $(ping -c 20 -i 0.05 -q "$ip" | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
             echo "## $version: $(git log -1 --format='%h %s')" | tee -a "$GITHUB_STEP_SUMMARY"
-            pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY"
+            # Only the new version has to pass; the old one is there for its numbers.
+            pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY" || [ "$version" = before ]
             docker compose down -v
           done
       - name: Logs of whatever is still running
