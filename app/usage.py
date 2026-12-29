@@ -24,6 +24,7 @@ async def insert_usage(maker: async_sessionmaker[AsyncSession], row: dict[str, o
     )
     async with maker() as session:
         await session.execute(statement)
+        # With app.state.autocommit the row is already committed here, and this does nothing.
         await session.commit()
 
 

@@ -70,7 +70,7 @@ async def require_api_key(
     )
     # A short session of its own, so the connection goes back to the pool before the limit
     # check (which may wait up to 1 s for a counter rebuild that needs a connection itself).
-    maker: async_sessionmaker[AsyncSession] = request.app.state.sessionmaker
+    maker: async_sessionmaker[AsyncSession] = request.app.state.autocommit
     with timed(request, "key"):
         async with maker() as session:
             row = (await session.execute(query)).one_or_none()

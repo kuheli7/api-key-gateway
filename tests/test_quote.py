@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
+from asyncpg.transaction import Transaction
 from fastapi.testclient import TestClient
 
 from app.quotes import dummy_quote
@@ -39,6 +40,26 @@ def test_timing_header_only_when_asked_for(
     ms = {part.split(";dur=")[0]: float(part.split(";dur=")[1]) for part in header.split(", ")}
     assert list(ms) == ["gw", "key", "limit", "write"]
     assert ms["gw"] == pytest.approx(ms["key"] + ms["limit"] + ms["write"], abs=0.03)
+
+
+def test_a_quote_opens_no_transaction(
+    client: TestClient, api_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BEGIN and COMMIT are two extra trips to Postgres for each single statement (PERF.md)."""
+    assert client.get("/v1/quote", headers=bearer(api_key)).status_code == 200  # rebuild is done
+    real_start = Transaction.start
+    started = 0
+
+    async def counted_start(transaction: Transaction) -> None:
+        nonlocal started
+        started += 1
+        await real_start(transaction)
+
+    monkeypatch.setattr(Transaction, "start", counted_start)
+    assert client.get("/v1/quote", headers=bearer(api_key)).status_code == 200
+    assert started == 0
+    assert client.get("/usage", headers=bearer(api_key)).json()["used"] == 2  # both were saved
+    assert started > 0  # /usage does need a transaction, so the counter works
 
 
 def test_symbol(client: TestClient, api_key: str) -> None:

@@ -23,6 +23,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     check_settings()  # stop at once if a secret is missing
     engine = make_engine()
     app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    # For a single statement on its own: the key check and the usage write. One trip to Postgres
+    # instead of three (BEGIN, statement, COMMIT), see PERF.md. The same connection pool. Not for
+    # anything with SET LOCAL or several statements: those need a real transaction.
+    app.state.autocommit = async_sessionmaker(
+        engine.execution_options(isolation_level="AUTOCOMMIT")
+    )
     redis = Redis.from_url(
         redis_url(),
         decode_responses=True,

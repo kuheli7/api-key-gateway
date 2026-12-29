@@ -62,7 +62,7 @@ async def get_quote(
     # may have been committed anyway. The 200 leaves only after the row is committed.
     request_id = uuid.UUID(request.state.request_id)
     with timed(request, "write"):
-        await record_usage(request.app.state.sessionmaker, request_id, caller.key_id, admission)
+        await record_usage(request.app.state.autocommit, request_id, caller.key_id, admission)
     response.headers.update(admission.headers())
     add_timing_header(request, response)
     return quote

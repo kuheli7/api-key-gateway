@@ -1,8 +1,14 @@
 name: load test
 
 # Started by hand (gh workflow run load.yml): the result depends on the machine, so a slow runner
-# must not turn the normal CI red. Three machines, because no two of them are equally fast.
-on: workflow_dispatch
+# must not turn the normal CI red. No two runners are equally fast, so each one measures both
+# versions, and the order changes: being second must not be what makes a version faster.
+on:
+  workflow_dispatch:
+    inputs:
+      before:
+        description: The commit to compare with (full SHA)
+        default: bb89fdd33cb94d31e021ce2a8c494f9052196f8a
 
 jobs:
   load:
@@ -10,23 +16,39 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3]
+        order: [before after, after before]
+        round: [1, 2]
     defaults:
       run:
         shell: bash  # with pipefail, so "| tee" does not hide a failed test
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: after
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: ${{ inputs.before }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -e ".[dev]"
+          cache-dependency-path: after/pyproject.toml
+      - run: pip install -e "./after[dev]"
       - run: |
           lscpu | grep -E '^(Model name|CPU\(s\))'
           free -h | grep Mem
-      - run: docker compose up -d --build --wait
+      - name: Measure both, each on a fresh stack
         env:
           DEBUG_TIMING: "1"
-      - run: pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: docker compose logs --tail 100
+        run: |
+          for version in ${{ matrix.order }}; do
+            cd "$GITHUB_WORKSPACE/$version"
+            docker compose up -d --build --wait
+            echo "## $version: $(git log -1 --format='%h %s')" | tee -a "$GITHUB_STEP_SUMMARY"
+            pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY"
+            docker compose down -v
+          done
+      - name: Logs of whatever is still running
         if: failure()
+        run: for version in before after; do (cd "$version" && docker compose logs --tail 100); done
