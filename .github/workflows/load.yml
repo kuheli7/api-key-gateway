@@ -48,9 +48,13 @@ jobs:
           DEBUG_TIMING: "1"
           DELAY_MS: ${{ inputs.postgres_delay_ms }}
         run: |
+          failed=""
+          psql="docker compose exec -T postgres psql -U gateway -d gateway -qAt"
           for version in ${{ matrix.order }}; do
             cd "$GITHUB_WORKSPACE/$version"
             docker compose up -d --build --wait
+            # Postgres measures how long each flush to disk takes. The usage write waits for one.
+            $psql -c "ALTER SYSTEM SET track_wal_io_timing = on" -c "SELECT pg_reload_conf()" > /dev/null
             if [ "$DELAY_MS" != 0 ]; then
               # Every reply from Postgres leaves its container DELAY_MS later.
               postgres=$(docker compose ps -q postgres)
@@ -60,10 +64,13 @@ jobs:
               echo "Postgres ping: $(ping -c 20 -i 0.05 -q "$ip" | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
             fi
             echo "## $version: $(git log -1 --format='%h %s')" | tee -a "$GITHUB_STEP_SUMMARY"
-            # Only the new version has to pass; the old one is there for its numbers.
-            pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY" || [ "$version" = before ]
+            pytest guarantees/g4_overhead.py -s | tee -a "$GITHUB_STEP_SUMMARY" || failed="$failed $version"
+            $psql -c "SELECT 'Disk: ' || wal_sync || ' flushes, on average ' ||
+              round((wal_sync_time / wal_sync)::numeric, 2) || ' ms' FROM pg_stat_wal" | tee -a "$GITHUB_STEP_SUMMARY"
             docker compose down -v
           done
+          # Only the new version has to pass; the old one is there for its numbers.
+          [[ "$failed" != *after* ]]
       - name: Logs of whatever is still running
         if: failure()
         run: for version in before after; do (cd "$version" && docker compose logs --tail 100); done
