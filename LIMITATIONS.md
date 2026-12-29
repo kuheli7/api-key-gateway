@@ -1,6 +1,6 @@
 # LIMITATIONS
 
-How the system can still fail, as built on 27 Dec 2026. The speed guarantee (G4) has a first measurement in `PERF.md`; one fix and a second measurement are still to come.
+How the system can still fail, as built on 29 Dec 2026.
 
 ## 1. Limits and usage
 
@@ -29,6 +29,7 @@ How the system can still fail, as built on 27 Dec 2026. The speed guarantee (G4)
 | A flood of calls, even with wrong keys, slows down every customer. | The key is looked up in Postgres before the rate limit. There is no limit per IP address, and `/usage` has no rate limit. | `limit_req` per IP address in nginx. |
 | More than 6 instances can run out of database connections. | Each instance opens up to 15, and Postgres allows 100 by default. | PgBouncer, or smaller pools. |
 | `/usage` for a whole year of a very busy org answers `503`. | It counts single rows. 2 million rows took about 0.8 s; a full year on `pro` is about 24 million, and the limit is 2 s. | A table of hourly totals. |
+| The gateway adds more than 10 ms per request (G4) when the database's disk is slow. It happened on 4 of 16 test machines, see `PERF.md`. | Every request waits until its usage row is safely on disk. | A fast disk for Postgres. Not waiting would break the usage guarantee. |
 | The disk fills up. | There is one row per served request, and old rows are never deleted. | Monthly partitions, and delete old ones after the agreed time. |
 
 ## 4. Security
@@ -47,7 +48,6 @@ Cut to meet the 2 Jan deadline. `DESIGN.md` describes them.
 - Several pepper versions (`KEY_PEPPERS`).
 - `GET /metrics` and JSON request logs. nginx's access log is there.
 - Our JSON error shape for nginx's own `502` and `504`. They are plain HTML and have no `X-Request-ID`.
-- The 5 s key cache. Without it, a revoked key or a changed plan applies from the next request. I will add it only if the load test shows the key lookup is the bottleneck.
 
 ## 6. Known small bug
 

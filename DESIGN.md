@@ -2,7 +2,7 @@
 
 API-key gateway for a read-only quotes API. Several identical FastAPI instances sit behind nginx. Postgres is the record of orgs, plans, keys and usage. Redis holds only the limiter counters.
 
-Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (26 Dec): every endpoint in section 4 except `GET /metrics`. The key cache (2.3) is not built, so for now a revoked key or a changed plan applies from the very next request; the 5 s below is the promise if the cache is added.
+Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (26 Dec): every endpoint in section 4 except `GET /metrics`. The key cache was dropped on 29 Dec after the load test (2.3), so a revoked key or a changed plan applies from the very next request.
 
 ## 1. The core idea (read this first)
 
@@ -41,7 +41,7 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 | Redis memory | Every key expires. A bucket expires once it would be full again (plus 60 s), which is the same as a missing bucket. A month counter expires 2 days after its month ends. `maxmemory-policy noeviction`: when memory is full, Redis refuses writes and we return `503`. It never silently deletes a counter. Redis keeps **no snapshots** (`--save ""`, no AOF): a snapshot could bring back an old, lower count after a crash, and the rebuild would not run because the key exists. Without one, every counter is missing after a restart and is rebuilt from Postgres. |
 | Redis or Postgres down | **Fail closed**: `503` with `Retry-After: 1`. Limits are a guarantee, so we don't serve without them. |
 | Commit result unknown | The connection can break after Postgres commits but before we hear back. We retry the insert once on a new connection with `ON CONFLICT (request_id) DO NOTHING`, which can't count twice. If that fails too, return `503 usage_unconfirmed` and do **not** give the month count back, so the allowance is never exceeded. |
-| Changing a plan | Move an org to another plan (`PUT /admin/orgs/{id}/plan`) or edit a plan's numbers (`PATCH /admin/plans/{name}`). Takes effect within 5 s. Usage already counted this month carries over: after a downgrade below what was used, the org is blocked until the 1st. |
+| Changing a plan | Move an org to another plan (`PUT /admin/orgs/{id}/plan`) or edit a plan's numbers (`PATCH /admin/plans/{name}`). Takes effect from the next request. Usage already counted this month carries over: after a downgrade below what was used, the org is blocked until the 1st. |
 
 ### 2.2 Keys and secrets
 
@@ -55,7 +55,7 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 | Where the key goes | Header only (`Authorization: Bearer` or `X-API-Key`). A key in the query string is not accepted, because URLs end up in logs. |
 | Secrets in logs | Headers and query strings are never logged, by the app or by nginx. As a second safety net, the app's log formatter replaces anything shaped like a key with `qk_<key_id>_***`, and the admin token and the pepper with `***`, also inside tracebacks. nginx does the same for a key pasted into a path. |
 | Rotation | `rotate` creates a new key for the same org and sets the old key's `expires_at = now + grace`. Grace defaults to 24 h, with a range of 0 to 7 days. Both keys work during the grace period, and usage is shown per key, so the operator can see when the old key stops being used. |
-| Revocation | Sets `revoked_at`. **Every instance rejects the key within 5 s** (the key cache, section 2.3). Tested. |
+| Revocation | Sets `revoked_at`. **Every instance rejects the key from the next request**, because the key is looked up every time. Tested. |
 | Customers seeing usage | `GET /usage` with their own API key shows only their own org. |
 
 ### 2.3 Performance and resilience
@@ -63,7 +63,8 @@ The instance gives every request a new `request_id` (UUID). Then `GET /v1/quote`
 | Topic | Decision |
 |---|---|
 | Several instances | nginx in front of 3 API containers. No instance keeps state that affects correctness. nginx has `proxy_next_upstream off`, so it never re-sends a request to a second instance, which would serve and count it twice. The client retries instead, and a retry is a new request. nginx stops using an instance for 2 s after 3 failures. Its default (10 s after 1) turned one broken connection per instance into a 6 s outage when Postgres restarted. |
-| Key cache | Each instance keeps **successful** key lookups (hash, org, plan, expiry) in memory for at most 5 s, and never past the key's `expires_at`. The HMAC is still checked on every request. Failed lookups are not cached, so a new key works at once. At most 10,000 entries. |
+| Key cache | **Not built.** The plan was to keep successful key lookups in memory for up to 5 s. The load test showed G4 holds without it, and a revoked key would have kept working for those 5 s. |
+| Transactions | The key check and the usage write are one statement each, so they run in autocommit: one trip to Postgres instead of three (`BEGIN`, statement, `COMMIT`). The row is still committed before the reply. Everything with several statements or `SET LOCAL` keeps a real transaction. Measured in `PERF.md`. |
 | Timeouts | Redis call 250 ms. Postgres: 500 ms to wait for a free connection in the pool (2 s to open a new one), 500 ms per statement. Two exceptions: the rebuild's `COUNT(*)` (5 s), which runs outside the request, and the counting queries of `GET /usage` (2 s each), because a full `pro` month is 2 million rows. Whole request in the app: **3 s**, then `503`. nginx: **5 s**, then `504`. The app always gives up first, so the client gets our `503` and not a `504`. If the 3 s run out during the usage write, the write is retried once instead of being dropped half-way, so `unavailable` always means "not counted". If they run out during that retry, the answer is `usage_unconfirmed`. |
 | No limiter retry | A limiter call that times out is not retried and not given back, because it may already have counted. This can only make the limit slightly stricter. |
 | nginx keepalive | nginx keeps 32 idle connections to the API open (HTTP/1.1, empty `Connection` header) and closes them after 30 s. uvicorn keeps them for 75 s. nginx must close first; otherwise it could send a request on a connection the API is closing, and the client would get a `502`. |
@@ -88,7 +89,7 @@ The tests for G1, G2 and G3 are in `guarantees/`. They run against the real stac
 * Why: every instance uses the same Redis keys, and check-and-take is one atomic script.
 * Test: 3 instances behind nginx, many concurrent clients on one org, counting `200`s against (a) and (b). For (b), the test uses its own plan with a burst bigger than the allowance, so only the monthly limit applies: with an allowance of 100 and 300 requests sent, exactly 100 get `200`. If a request fails, it can be one fewer, never one more: a limiter call that times out may already have counted (2.3). The same after a Redis restart: 60 of 100 used before, 40 left after.
 * More tests: a give-back across midnight changes only the old month; a give-back after a Redis flush leaves no -1; after a flush, 100 parallel requests cause one `COUNT(*)`.
-* Known gaps, for LIMITATIONS: after a Redis restart, (a) allows one extra burst, and (b) can go over by at most the number of requests in flight at that moment (they are missing from the rebuilt count, and one that then fails is still subtracted from it). After a plan change, the old limits can apply for up to 5 s.
+* Known gaps, for LIMITATIONS: after a Redis restart, (a) allows one extra burst, and (b) can go over by at most the number of requests in flight at that moment (they are missing from the rebuilt count, and one that then fails is still subtracted from it).
 
 **G2. A stolen database dump reveals no usable keys.**
 * The DB holds only `key_id` (not secret), an HMAC of the secret and a pepper version number. Without the pepper, the hash can't even be used to test guesses, and the secret is 256 random bits.
@@ -106,7 +107,7 @@ The tests for G1, G2 and G3 are in `guarantees/`. They run against the real stac
 * Measured on the server: each instance times those steps and returns them in a `Server-Timing` header: `gw` (the sum), `key`, `limit` and `write`, in ms. The header is sent only with `DEBUG_TIMING=1`, which is off by default and on for the load test.
 * A Python load script sends at a fixed 200 rps through nginx to 3 instances. It is open loop: each request leaves on schedule even if earlier ones are slow, so slow responses can't hide.
 * Each run is 10 s of warm-up, then 60 s measured. I report p50, p95 and p99 of gateway time and of end-to-end time, plus the machine used.
-* Then: measure a baseline, find one real bottleneck, fix it, measure again. The numbers go in `PERF.md`.
+* Then: measure a baseline, find one real bottleneck, fix it, measure again: before and after on the same machine, also with a 1 ms network delay to Postgres. The numbers are in `PERF.md`.
 
 ## 4. API
 
@@ -201,7 +202,7 @@ The review had no objection to the choices marked "my choice", so they stand unl
 4. Which responses are billable: only `2xx` (my choice), or `4xx` as well?
 5. When the allowance runs out: hard block (my choice), or allow paid overage?
 6. If an org is downgraded mid-month and is already over the new allowance, should it be blocked now (my choice) or keep the old plan until the month ends?
-7. Is up to 5 s acceptable for a revocation to take effect, or must it be instant?
+7. Must a revocation be instant (my choice, at the cost of one key lookup per request), or are a few seconds acceptable?
 8. Is a rotation grace of 24 h by default and 7 days at most right? Should customers be able to rotate their own keys?
 9. If Redis is down, should we fail closed (my choice) or keep serving without limits?
 10. Does "limiter overhead" include the usage write? Should it be measured on the server or at the client, and on what hardware?

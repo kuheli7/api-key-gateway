@@ -68,9 +68,9 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 - [x] Guarantee tests against the real stack, also in CI: limits with 3 instances, database dump, usage across restarts and retries (26 Dec). They found four bugs, now fixed: the migration could start before a new Postgres was ready, `500` instead of `503` while Postgres restarts, nginx dropping healthy instances for 10 s, and the 3 s limit cutting off an answer already being sent.
 - [x] Keys and secrets masked in the logs (DESIGN.md 2.2) (26 Dec).
 - [x] Load script at 200 rps, time per step, and a baseline on three GitHub machines, in `PERF.md` (28 Dec, two days early).
-- [ ] Fix one real bottleneck, measure before and after on the same machine, finish `PERF.md` (30 Dec).
+- [x] Bottleneck fixed: one trip to Postgres instead of three for the key check and the usage write. Before and after measured on the same machine, `PERF.md` finished (29 Dec).
 - [x] `LIMITATIONS.md` (27 Dec, four days early). Writing it turned up one more bug, now fixed: if the 3 s ran out during the retry of the usage write, a request that may have been counted was answered `unavailable` ("not counted").
-- [ ] `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (31 Dec).
+- [ ] `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (30 Dec).
 
 **Sat 2 Jan: final check (ruff, mypy, tests, CI, this checklist) and submit.**
 
@@ -80,7 +80,7 @@ If the mid-month requirement change arrives, it comes first.
 - `pepper_version` and `KEY_PEPPERS`: one pepper only, so changing it means re-issuing keys.
 - `GET /metrics` and JSON request logs (nginx's access log stays).
 - JSON bodies for nginx's own `502`/`504`.
-- The 5 s key cache, unless the load test shows the key lookup is the bottleneck to fix.
+- The 5 s key cache: not needed, G4 holds without it, and revoking a key works at once.
 
 ## Checklist
 
@@ -96,12 +96,12 @@ If the mid-month requirement change arrives, it comes first.
 | Guarantee: limits correct with several instances | Done, tested | `guarantees/test_g1_limits.py` |
 | Guarantee: database dump reveals no usable keys | Done, tested | `guarantees/test_g2_dump.py` |
 | Guarantee: reported usage = requests served | Done, tested | `guarantees/test_g3_usage.py` |
-| Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | Baseline done: p95 2.7 to 4.5 ms. Fix and second measurement to do (30 Dec) | `PERF.md`, `guarantees/g4_overhead.py` |
+| Guarantee: overhead under 10 ms p95 at 200 rps; one bottleneck fixed | Done: p95 2.1 to 4.4 ms; not on a machine with a slow disk | `PERF.md`, `guarantees/g4_overhead.py` |
 | Fixed contract (`/v1/quote`, create-key, `/usage`) | Done | `DESIGN.md` section 4, `app/` |
 | Stack, ruff and mypy clean, `docker compose up` | Done; CI runs ruff, mypy, pytest and the guarantee tests | `pyproject.toml`, `docker-compose.yml`, `.github/workflows/ci.yml` |
 | DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
 | Tests proving each guarantee | Done; G4 (speed) runs by hand with `load.yml`, because it depends on the machine | `guarantees/`, `tests/` |
-| README, CI workflow | CI done; README to do (31 Dec) | `.github/workflows/ci.yml` |
-| LIMITATIONS.md | Done; update after the load test | `LIMITATIONS.md` |
+| README, CI workflow | CI done; README to do (30 Dec) | `.github/workflows/ci.yml` |
+| LIMITATIONS.md | Done | `LIMITATIONS.md` |
 | Live walkthrough with an on-the-spot change | To do | |
 | Mid-month requirement change | Not received yet | |
