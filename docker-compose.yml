@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_USER: gateway
       POSTGRES_PASSWORD: gateway
@@ -8,6 +9,7 @@ services:
     ports:
       - "5434:5432"
     volumes:
+      - postgres-data:/var/lib/postgresql/data
       - ./postgres/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
     healthcheck:
       # -h: over TCP. On its first start, Postgres sets itself up with a temporary server that only
@@ -19,6 +21,7 @@ services:
 
   redis:
     image: redis:7
+    restart: unless-stopped
     # No snapshots: after a restart every month counter is missing and is rebuilt from Postgres.
     # A snapshot could bring back an old, lower count. noeviction: when memory is full, Redis
     # refuses writes (we answer 503) instead of deleting a counter (DESIGN.md section 2.1).
@@ -51,6 +54,7 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
     deploy:
       replicas: 3
     environment:
@@ -77,6 +81,7 @@ services:
 
   nginx:
     image: nginx:1.27
+    restart: unless-stopped
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
@@ -84,3 +89,6 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+volumes:
+  postgres-data:

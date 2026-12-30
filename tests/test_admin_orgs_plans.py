@@ -19,6 +19,31 @@ def test_needs_admin_token(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/admin/keys", {"org_name": "ac\x00me"}),
+        ("POST", "/admin/keys", {"plan": "fr\x00ee"}),
+        ("POST", "/admin/orgs", {"name": "ac\x00me"}),
+        ("POST", "/admin/orgs", {"name": "acme", "plan": "fr\x00ee"}),
+        ("PUT", f"/admin/orgs/{uuid.uuid4()}/plan", {"plan": "fr\x00ee"}),
+        ("POST", "/admin/keys/k%00ey/rotate", None),
+        ("POST", "/admin/keys/k%00ey/revoke", None),
+        ("PATCH", "/admin/plans/fr%00ee", {"burst": 10}),
+    ],
+)
+def test_zero_character(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    method: str,
+    path: str,
+    body: dict[str, str | int] | None,
+) -> None:
+    response = client.request(method, path, headers=admin_headers, json=body)
+    assert response.status_code == 422
+    assert response.json()["error"] == "invalid_request"
+
+
+@pytest.mark.parametrize(
     ("body", "expected"),
     [
         ({"name": "acme"}, "standard"),

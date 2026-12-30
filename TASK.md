@@ -70,7 +70,8 @@ Started Wed 2 Dec 2026, due Sat 2 Jan 2027. The Glynac CTF also starts on 7 Dec.
 - [x] Load script at 200 rps, time per step, and a baseline on three GitHub machines, in `PERF.md` (28 Dec, two days early).
 - [x] Bottleneck fixed: one trip to Postgres instead of three for the key check and the usage write. Before and after measured on the same machine, `PERF.md` finished (29 Dec).
 - [x] `LIMITATIONS.md` (27 Dec, four days early). Writing it turned up one more bug, now fixed: if the 3 s ran out during the retry of the usage write, a request that may have been counted was answered `unavailable` ("not counted").
-- [ ] `README.md`, `WALKTHROUGH.md` with 2-3 rehearsed live changes (30 Dec).
+- [x] `README.md`, `WALKTHROUGH.md` with three live changes to rehearse (30 Dec).
+- [x] Three known problems fixed: crashed containers start again, the database survives `docker compose down`, and a zero character in operator input answers `422` instead of `500` (30 Dec).
 
 **Sat 2 Jan: final check (ruff, mypy, tests, CI, this checklist) and submit.**
 
@@ -101,7 +102,7 @@ If the mid-month requirement change arrives, it comes first.
 | Stack, ruff and mypy clean, `docker compose up` | Done; CI runs ruff, mypy, pytest and the guarantee tests | `pyproject.toml`, `docker-compose.yml`, `.github/workflows/ci.yml` |
 | DESIGN.md (assumptions, open questions, rejected alternatives) | Reviewed; changes applied 16 Dec | `DESIGN.md` sections 5, 6, 7, 8 |
 | Tests proving each guarantee | Done; G4 (speed) runs by hand with `load.yml`, because it depends on the machine | `guarantees/`, `tests/` |
-| README, CI workflow | CI done; README to do (30 Dec) | `.github/workflows/ci.yml` |
+| README, CI workflow | Done | `README.md`, `.github/workflows/ci.yml` |
 | LIMITATIONS.md | Done | `LIMITATIONS.md` |
-| Live walkthrough with an on-the-spot change | To do | |
+| Live walkthrough with an on-the-spot change | Notes ready; the walkthrough itself to do | `WALKTHROUGH.md` |
 | Mid-month requirement change | Not received yet | |

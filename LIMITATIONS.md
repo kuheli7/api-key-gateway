@@ -1,6 +1,6 @@
 # LIMITATIONS
 
-How the system can still fail, as built on 29 Dec 2026.
+How the system can still fail, as built on 30 Dec 2026.
 
 ## 1. Limits and usage
 
@@ -18,8 +18,7 @@ How the system can still fail, as built on 29 Dec 2026.
 | When Postgres is down, `/v1/quote`, `/usage` and the admin endpoints answer `503`. When Redis is down, only `/v1/quote` does. | There is one of each, and we never serve without checking the limits. | A standby for each, with automatic failover. |
 | Nothing is reachable when nginx is down. | There is one nginx. | Two load balancers. |
 | When one instance dies and traffic is low, some calls fail until it is back (5 of 25 in my test). | nginx skips an instance only after 3 failures within 2 s, which low traffic does not reach. It never re-sends a failed request, because that could count it twice. | Active health checks, which free nginx does not have. |
-| A crashed container stays down. | Compose has no `restart:` setting. | `restart: unless-stopped`. |
-| `docker compose down` and then `up` starts with an empty database. `restart` keeps the data. | Postgres has no named volume, and there are no backups. | A named volume and daily backups. |
+| If the Postgres volume is lost or deleted (`docker compose down -v`), all orgs, keys and usage are gone. | There are no backups. | Take daily backups and store them somewhere else. |
 | New or replaced instances may get no traffic. | nginx looks up the instances only when it starts. | Run `docker compose restart nginx` after scaling. |
 
 ## 3. Load and growth
@@ -48,7 +47,3 @@ Cut to meet the 2 Jan deadline. `DESIGN.md` describes them.
 - Several pepper versions (`KEY_PEPPERS`).
 - `GET /metrics` and JSON request logs. nginx's access log is there.
 - Our JSON error shape for nginx's own `502` and `504`. They are plain HTML and have no `X-Request-ID`.
-
-## 6. Known small bug
-
-- An org name that contains a zero character (`\u0000`) answers `500` instead of `422`, because Postgres can't store it. Nothing is saved.

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, Header
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,12 +36,22 @@ router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
+def reject_zero(value: str) -> str:
+    # Postgres cannot store zero characters in text.
+    if "\x00" in value:
+        raise ValueError("text cannot contain a zero character")
+    return value
+
+
+Text = Annotated[str, AfterValidator(reject_zero)]
+
+
 class CreateKeyRequest(BaseModel):
     """Give org_id (existing org), or org_name and/or plan (org made if missing), or nothing."""
 
     org_id: uuid.UUID | None = None
-    org_name: str | None = Field(default=None, min_length=1, max_length=100)
-    plan: str | None = None
+    org_name: Text | None = Field(default=None, min_length=1, max_length=100)
+    plan: Text | None = None
 
     @model_validator(mode="after")
     def org_id_alone(self) -> Self:
@@ -71,8 +81,8 @@ class RotateKeyResponse(CreateKeyResponse):
 
 
 class CreateOrgRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    plan: str | None = None
+    name: Text = Field(min_length=1, max_length=100)
+    plan: Text | None = None
 
 
 class OrgResponse(BaseModel):
@@ -83,7 +93,7 @@ class OrgResponse(BaseModel):
 
 
 class MoveOrgRequest(BaseModel):
-    plan: str
+    plan: Text
 
 
 class KeyInfo(BaseModel):
@@ -190,7 +200,7 @@ async def create_key(session: Session, body: CreateKeyRequest | None = None) -> 
 
 @router.post("/keys/{key_id}/rotate", status_code=201)
 async def rotate_key(
-    session: Session, key_id: str, body: RotateKeyRequest | None = None
+    session: Session, key_id: Text, body: RotateKeyRequest | None = None
 ) -> RotateKeyResponse:
     """A new key for the same org. The old key keeps working until the grace period ends."""
     grace = timedelta(seconds=(body or RotateKeyRequest()).grace_seconds)
@@ -237,7 +247,7 @@ async def rotate_key(
 
 
 @router.post("/keys/{key_id}/revoke")
-async def revoke_key(session: Session, key_id: str) -> KeyInfo:
+async def revoke_key(session: Session, key_id: Text) -> KeyInfo:
     """Stop a key now, also during its grace period. The org's other keys are not touched."""
     key = await session.scalar(
         update(ApiKey)
@@ -330,7 +340,7 @@ async def create_plan(session: Session, body: PlanInfo) -> PlanInfo:
 
 
 @router.patch("/plans/{name}")
-async def change_plan(session: Session, name: str, body: PlanChanges) -> PlanInfo:
+async def change_plan(session: Session, name: Text, body: PlanChanges) -> PlanInfo:
     """Applies to every org on the plan, from its next request."""
     plan = await session.scalar(
         update(Plan)

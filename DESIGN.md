@@ -2,7 +2,7 @@
 
 API-key gateway for a read-only quotes API. Several identical FastAPI instances sit behind nginx. Postgres is the record of orgs, plans, keys and usage. Redis holds only the limiter counters.
 
-Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (26 Dec): every endpoint in section 4 except `GET /metrics`. The key cache was dropped on 29 Dec after the load test (2.3), so a revoked key or a changed plan applies from the very next request.
+Status: **updated on 16 Dec 2026 after the design review.** Section 8 shows where each review point went. Built so far (30 Dec): every endpoint in section 4 except `GET /metrics`. The key cache was dropped on 29 Dec after the load test (2.3), so a revoked key or a changed plan applies from the very next request.
 
 ## 1. The core idea (read this first)
 
